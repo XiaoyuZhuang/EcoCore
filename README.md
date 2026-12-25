@@ -2,6 +2,10 @@
 
 EcoCore 是面向已取得 Root 权限的 Android 设备的调度与省电工具。项目由 **xyzhuang** 维护。目前在荣耀 AAP-AN00（骁龙 8 Elite Gen 5 / SM8850）和 KernelSU 环境实测。
 
+**[下载 EcoCore v1.10.0 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.10.0/EcoCore-1.10.0.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
+
+适用于 Android 10 及以上的 ARM64 设备，需要 Root 和 KernelSU BusyBox。APK 已内置调度引擎，无需另装模块。
+
 ## 功能
 
 | 页面 | 功能 |
@@ -18,7 +22,7 @@ EcoCore 是面向已取得 Root 权限的 Android 设备的调度与省电工具
 
 ## 使用
 
-1. 在已 Root 的兼容设备安装构建出的 APK，并在 KernelSU 授予 Root。设备需要 KernelSU BusyBox。
+1. 在已 Root 的兼容设备安装上方的 APK，并在 KernelSU 授予 Root。设备需要 KernelSU BusyBox。
 2. 如果此前启用了 AppOpt 或 EcoCore 的旧模块，先停用它，并确保旧调度进程已退出，再开启 APK 里的调度。
 3. 右上角总开关可暂停 EcoCore 策略。卸载或撤回 Root 前，请先关闭总开关并确认恢复完成。
 
@@ -42,5 +46,5 @@ APK 生成在 `dist/`。首次构建会在本地 `signing/` 生成签名，后�
 
 感谢 **JZzz** 的 AppOpt。EcoCore 从 AppOpt 8E5 省电版起步，延续了逐应用核心分配的思路，并在此基础上重构了 APK、界面、动态策略和待机管理。
 
-原生 AppOpt 二进制未随本仓库分发。仓库未对第三方组件授予额外许可。
+源码树未包含原生 AppOpt 二进制。发布版 APK 内置 JZzz 的 AppOpt v14 ARM64 引擎。仓库未对第三方组件授予额外许可。
 
