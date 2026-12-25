@@ -128,7 +128,7 @@ public final class MainActivity extends Activity {
             String prep="cd "+OWN+" || exit 60\numask 077\napk="+quote(getApplicationInfo().sourceDir)+"\n"+
                 "for f in master.sh aod.sh doze.sh adaptive.sh super.sh guard.sh power.sh;do /data/adb/ksu/bin/busybox unzip -p \"$apk\" assets/$f > \"$f.part\" && [ -s \"$f.part\" ] && mv \"$f.part\" \"$f\" || exit 65;done\n"+
                 "awk '/^#__ECO_GUARD__/{while ((getline s < \"guard.sh\")>0) print s;next}{print}' power.sh >masterpower.sh || exit 65\n"+
-                "cat >master.allow <<'ECO_END'\n"+names+"ECO_END\nexec sh master.sh "+content;
+                "cat >master.allow <<'ECO_END'\n"+names+"ECO_END\nexport apk\nexec sh master.sh "+content;
             return su(prep,null);
         }
         if(op.equals("aod")&&content.matches("read|on|off|restore"))return aodCommand(content);
@@ -145,8 +145,8 @@ public final class MainActivity extends Activity {
             String body=asset("adaptive.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >adaptive.new <<'ECO_END'\n"+body+"\nECO_END\nmv adaptive.new adaptive.sh || exit 73\nexec sh adaptive.sh "+content,null);
         }
-        if(op.equals("power")&&content.matches("read|reset|apply [0-9]{6,7} [0-9]{6,7} [0-9]{1,4} (0|1|15|16)")){
-            return su("set -- "+content+"\n"+asset("power.sh").replace("#__ECO_GUARD__",asset("guard.sh")),null);
+        if(op.equals("power")&&content.matches("read|reset|apply [0-9]{6,7} [0-9]{6,7} [0-9]{1,4} (0|1|15|16) [0-3] [0-9]{6,7} (200|500|1000|2000) [01]")){
+            return su("apk="+quote(getApplicationInfo().sourceDir)+"\nset -- "+content+"\n"+asset("power.sh").replace("#__ECO_GUARD__",asset("guard.sh")),null);
         }
         String prefix="cd "+root+" || exit 64\n[ ! -e disable ] && [ ! -e remove ] || exit 62\n";
         if(root.equals(OWN))prefix+="[ ! -d "+MODULE+" ] || [ -e "+MODULE+"/disable ] || [ -e "+MODULE+"/remove ] || exit 62\n";
@@ -286,7 +286,7 @@ public final class MainActivity extends Activity {
         d.setColor(color);d.setCornerRadius(px(radius));return d;
     }
     void choices(String id,String name,String raw,int selected){
-        if(isFinishing()||isDestroyed()||!id.matches("capA|capB|capG|idle|highHz|lowHz|delay|offA|offB|idleG|input|theme|period|windowS|superMethod"))return;
+        if(isFinishing()||isDestroyed()||!id.matches("pStyle|pFloor|pDelay|capA|capB|capG|idle|highHz|lowHz|delay|offA|offB|idleG|input|theme|period|windowS|superMethod"))return;
         try{
             JSONArray items=new JSONArray(raw);
             if(items.length()>60||items.length()==0)return;
@@ -299,7 +299,7 @@ public final class MainActivity extends Activity {
             android.widget.LinearLayout row=new android.widget.LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             android.widget.TextView title=new android.widget.TextView(this),done=new android.widget.TextView(this);
-            boolean freq=id.matches("capA|capB|capG|idle|offA|offB|idleG");
+            boolean freq=id.matches("pFloor|capA|capB|capG|idle|offA|offB|idleG");
             title.setText(name+(freq?"   ·   MHz":""));title.setTextColor(fg);title.setTextSize(16);title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setPadding(px(4),0,0,0);
             done.setText("取消");done.setTextSize(13);done.setTextColor(muted);done.setGravity(Gravity.CENTER);
@@ -381,4 +381,3 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){worker.shutdown();view.removeJavascriptInterface("Eco");view.destroy();super.onDestroy();}
 }
-

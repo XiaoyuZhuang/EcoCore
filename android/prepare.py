@@ -50,7 +50,8 @@ from layout18 import layout18
 h=layout18(h)
 from aod20 import aod20
 h=aod20(h)
+from pressure_ui import pressure_ui
+h=pressure_ui(h)
 Path('assets/home.html').write_text(h,encoding='utf8',newline='\n')
 Path('check.js').write_text(h.split('<script>')[1].split('</script>')[0],encoding='utf8')
-
 

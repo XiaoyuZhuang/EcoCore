@@ -46,4 +46,3 @@ $('input').onchange=()=>{if($('input').value)device('input '+$('input').value)};
 $('locks').onclick=()=>device('locks');
 load();''')
 
-

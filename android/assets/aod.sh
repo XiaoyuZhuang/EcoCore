@@ -76,4 +76,3 @@ esac
 enabled=0
 [ ! -f aod.enabled ] || enabled=1
 echo "$enabled $(get_value) $(period)"
-

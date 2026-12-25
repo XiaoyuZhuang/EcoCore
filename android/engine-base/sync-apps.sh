@@ -125,4 +125,3 @@ if [ "${1:-}" = save ]; then
  sha256sum exceptions.conf
  if [ "$release_status" != 0 ];then echo ECO_RELEASE_PARTIAL;fi
 fi
-

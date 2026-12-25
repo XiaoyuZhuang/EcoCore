@@ -57,4 +57,3 @@ while :;do
  count=0
  read -t 5 -r event <&5 || :
 done
-

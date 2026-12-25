@@ -37,4 +37,3 @@ for(const id of ['highHz','lowHz','delay'])$(id).onchange=previewHz;
 $('saveHz').onclick=()=>device(['display',...['delay','highHz','lowHz'].map(id=>$(id).value)].join(' '));
 $('saveTune').onclick=''')
  return h
-

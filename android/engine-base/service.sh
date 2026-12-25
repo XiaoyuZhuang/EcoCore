@@ -29,4 +29,3 @@ if grep -v "^description=" module.prop > module.prop.tmp && echo "description=ã€
  chmod 644 module.prop.tmp && mv module.prop.tmp module.prop
 fi
 ) <.startup.lock
-

@@ -333,4 +333,3 @@ if [ -s input.orig ];then
 fi
 echo "$rr $cpu $gpu $deep $ms $owned $mode $(gethz) $(cat "$G") $delay $cap0 $cap6 $idleMHz $high $lowHz"
 
-

@@ -308,4 +308,3 @@ else
 fi
 upt
 echo "$flag $period $span $phase $((end-now)) $count $method"
-

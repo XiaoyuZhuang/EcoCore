@@ -77,4 +77,3 @@ while read -r pid name prior;do
  done
 done < "$tmp.pids"
 exit "$bad"
-

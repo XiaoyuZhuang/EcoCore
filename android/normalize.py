@@ -12,4 +12,3 @@ with zipfile.ZipFile(b) as z:
  assert z.read('assets/engine/AppOpt')==Path('assets/engine/AppOpt').read_bytes()
  assert z.read('assets/home.html')==Path('assets/home.html').read_bytes()
 b.replace(a)
-

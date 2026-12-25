@@ -84,6 +84,7 @@ if [ "$1" = off ];then
   mkdir -p paused
   echo "$boot" >paused/boot
   for f in adaptive.cfg super.cfg;do if [ -s "$f" ];then cp "$f" paused/;else : >paused/$f;fi;done
+  if [ -s "$P/pressure.cfg" ];then cp "$P/pressure.cfg" paused/pressure;else : >paused/pressure;fi
   if [ -s "$P/applied" ];then cp "$P/applied" paused/power;else : >paused/power;fi
   sh doze.sh read >paused/deep || exit 78
   : >paused/input
@@ -118,6 +119,7 @@ white + paused/allow
 read -r dm dt rest <paused/deep
 if [ "$(cat paused/boot)" = "$boot" ];then
  if read -r id a b c d e x y z l <paused/power && [ "$id" = "$boot" ] && [ "$x" != 0 ];then
+  if [ -s paused/pressure ];then cp paused/pressure "$P/pressure.cfg" || fail=1;fi
   sh masterpower.sh apply "$x" "$y" "$z" "$l" >/dev/null || fail=1
  fi
  if [ -s paused/input ];then sh adaptive.sh input "$(cat paused/input)" >/dev/null || fail=1;fi
@@ -127,8 +129,8 @@ if [ "$(cat paused/boot)" = "$boot" ];then
  fi
 fi
 rm -f disable paused/done paused/saved
+if [ -s paused/pressure ] && [ "$(cat paused/boot)" = "$boot" ];then sh masterpower.sh resume >/dev/null || fail=1;fi
 sh aod.sh resume >/dev/null || fail=1
 if [ "$dm" = 1 ] || { [ "$dm" = 2 ] && [ "$(cat paused/boot)" = "$boot" ]; };then sh doze.sh set "$dm" "${dt:-20}" >/dev/null || fail=1;fi
 sh service.sh >/dev/null 2>&1 || fail=1
 if [ "$fail" != 0 ];then echo partial;else echo on;fi
-

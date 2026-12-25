@@ -37,4 +37,3 @@ fi
 if ! running "$R";then sh service.sh >/dev/null 2>&1;fi
 running "$R" || exit 64
 echo standalone
-

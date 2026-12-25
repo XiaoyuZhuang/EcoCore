@@ -21,4 +21,3 @@ $('sleep').onclick=()=>Eco.standbyPage(idleMode,seconds);
 ''')
  h=h.replace("$('dozeRead').onclick=dozeRead;","$('dozeRead').onclick=()=>{dozeRead();setDoze()};").replace("if(activePane==='standby'){dozeRead();","if(activePane==='standby'){dozeRead();setDoze();")
  return h
-

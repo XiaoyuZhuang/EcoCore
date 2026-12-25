@@ -40,4 +40,3 @@ def tune(h):
  for(const key of ['rr','cpu','gpu'])$(key).onchange=()=>{
  """+h[j:]
  return h
-

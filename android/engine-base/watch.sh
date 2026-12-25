@@ -10,4 +10,3 @@ B=/data/adb/ksu/bin/busybox
    sh ./sync-apps.sh || { sleep 5; sh ./sync-apps.sh || echo "sync failed" > sync.error; }
  ;; esac
 done
-

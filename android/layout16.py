@@ -24,7 +24,7 @@ def layout(h):
  #power h2{font-size:19px}#power .panel h3{font-size:16px}#mode{font-size:12px}
  </style>''')
  sub('<small id="by">xyzhuang · 1.8</small><button class="plain" id="reload">↻ 刷新</button>', '''<button id="master" role="switch" aria-label="功能总开关" aria-checked="false" disabled></button><button class="plain" id="reload" aria-label="刷新" title="刷新"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button>''')
- sub('<label>显示主题','<small id="by">EcoCore 1.10.0 · xyzhuang</small><label>显示主题')
+ sub('<label>显示主题','<small id="by">EcoCore 1.11.1 · xyzhuang</small><label>显示主题')
  sub('<nav><button id="home" class="on">应用</button><button id="limit">省电</button></nav></header>', '''<nav><button id="home" class="on">线程</button><button id="limit">限频</button><button id="dynamic">动态</button><button id="network">超省</button><button id="standby">待机</button></nav></header>
  <div id="pauseInfo" class="panel" hidden><h2 id="pauseTitle">已关闭全部策略</h2><p id="pauseText"></p><button id="resume" class="primary">重新开启</button><button id="retry" hidden>重试关闭</button></div>''')
  sub('<section id="power" hidden>','<section id="power" hidden><div id="freqPane">')
@@ -112,4 +112,3 @@ $('master').onclick=()=>master(document.body.classList.contains('paused')?'on':'
 $('retry').onclick=()=>master('off');$('resume').onclick=()=>master('on');
 load();''')
  return h
-

@@ -113,4 +113,3 @@ if [ "$mode" = 2 ];then
  if alive;then read -r phase <doze.phase;else phase=error;fi
 fi
 echo "$mode $delay $phase"
-

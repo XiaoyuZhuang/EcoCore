@@ -12,6 +12,8 @@ $repo = Split-Path -Parent $PSScriptRoot
 $artifacts = New-Item -ItemType Directory -Path (Join-Path $repo 'dist') -Force
 $version = ([xml](Get-Content -LiteralPath AndroidManifest.xml -Raw)).manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
 $dest = Join-Path $artifacts.FullName "EcoCore-$version.apk"
+$zig = if ($env:ECOCORE_ZIG) { $env:ECOCORE_ZIG } else { 'zig.exe' }
+& $zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra '-Wl,-z,max-page-size=16384' pressure.c -o assets/eco-pressure
 python.exe prepare.py
 node.exe --check check.js
 $b=New-Item -ItemType Directory -Path (Join-Path $artifacts.FullName ('build-'+[guid]::NewGuid().ToString('N')))
@@ -39,4 +41,3 @@ try{
 }finally{Remove-Item Env:ECO_SIGN}
 & "$jdk\java.exe" -jar "$bt\lib\apksigner.jar" verify --verbose --print-certs $dest
 & "$bt\aapt2.exe" dump badging $dest | Select-String 'package:|launchable-activity|uses-permission'
-

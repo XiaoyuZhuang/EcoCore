@@ -56,12 +56,53 @@ ECO_GUARD_END
  fi
  wake
 }
+pmode=0;pmin=998400;pwait=500;plearn=1
+if [ -s pressure.cfg ];then
+ read -r stamp m f d h <pressure.cfg
+ if [ "$stamp" = "$boot" ];then pmode=$m;pmin=$f;pwait=$d;plearn=$h;fi
+fi
+pressureAlive(){
+ [ -s pressure.pid ] && read -r pp <pressure.pid || return 1
+ case "$pp" in ''|*[!0-9]*)return 1;;esac
+ [ "$(readlink /proc/$pp/exe 2>/dev/null)" = "$state/eco-pressure" ]
+}
+pressureStop(){
+ if pressureAlive;then
+  kill -TERM "$pp" || return 1
+  local tries=0
+  while pressureAlive;do
+   tries=$((tries+1));[ "$tries" -lt 30 ] || return 1;sleep .1
+  done
+ fi
+}
+pressureStart(){
+ [ "$pmode" != 0 ] || return 0
+ [ "$x" -gt 0 ] && [ "$running" = 0 ] && [ ! -e /data/adb/ecocore-apk/disable ] || return 1
+ pressureAlive && return 0
+ /data/adb/ksu/bin/busybox unzip -p "$apk" assets/eco-pressure >pressure.new || return 1
+ chmod 700 pressure.new && mv pressure.new eco-pressure || return 1
+ nohup /data/adb/ksu/bin/busybox setsid "$state/eco-pressure" "$x" "$pmode" "$pmin" "$pwait" "$plearn" </dev/null >/dev/null 2>&1 &
+ sleep .4
+ pressureAlive
+}
+if [ "$1" = resume ];then
+ pressureStart || exit 81
+ exit 0
+fi
+
 if [ "$1" != read ];then
  [ "$running" = 0 ] || exit 71
  if [ "$1" = reset ];then
-  nx=0;ny=0;nz=0;nl=0
+  nx=0;ny=0;nz=0;nl=0;pmode=0
  else
-  [ "$1" = apply ] && [ "$#" = 5 ] || exit 72
+  [ "$1" = apply ] && { [ "$#" = 5 ] || [ "$#" = 9 ]; } || exit 72
+  if [ "$#" = 9 ];then
+   pmode=$6;pmin=$7;pwait=$8;plearn=$9
+   case "$pmode" in 0|1|2|3) ;;*)exit 72;;esac
+   case "$pwait" in 200|500|1000|2000) ;;*)exit 72;;esac
+   case "$plearn" in 0|1) ;;*)exit 72;;esac
+   within "$af" "$pmin" && [ "$pmin" -ge 883200 ] && [ "$pmin" -le "$2" ] || exit 72
+  fi
   nx=$2;ny=$3;nz=$4;nl=$5
   within "$af" "$nx" && within "$bf" "$ny" || exit 72
   [ "$nx" -ge 1324800 ] && [ "$ny" -ge 1536000 ] || exit 72
@@ -96,7 +137,7 @@ if [ "$1" != read ];then
  }
  if [ "$x" != 0 ] || [ "$nx" != 0 ];then
   trap 'rm -f changing' EXIT
-  touch changing; sleep .18
+  touch changing; pressureStop || exit 81; sleep .18
   if guardAlive && ! grep -q 'startLevel=' guard.sh;then
    kill -TERM "$pid" || exit 73
    n=0
@@ -107,6 +148,7 @@ if [ "$1" != read ];then
   if ! change;then rollback || :; if [ "$x" != 0 ];then guardStart;fi;exit 73;fi
   if ! echo "$boot $oldA $oldB $oldG $oldL $oldD $nx $ny $nz $nl" > next || ! mv next applied;then rollback || :;exit 73;fi
  fi
+ echo "$boot $pmode $pmin $pwait $plearn" >pressure.tmp && mv pressure.tmp pressure.cfg || exit 73
  x=$nx;y=$ny;z=$nz;low=$nl
  rm -f changing
  trap - EXIT
@@ -115,6 +157,7 @@ if [ "$1" != read ];then
   sleep .3
  else
   guardStart
+  if [ ! -e /data/adb/ecocore-apk/disable ];then pressureStart || exit 81;fi
  fi
 fi
 active=0
@@ -124,4 +167,9 @@ echo "$(cat "$A") $(cat "$B") $(cat "$g/max_clock_mhz") $(cat "$g/min_clock_mhz"
 echo "$af"
 echo "$bf"
 echo "$gf"
-
+live=0;usage=-1;extra=0
+if pressureAlive;then
+ live=1
+ if IFS=: read -r label u e <"/proc/$pp/comm" && [ "$label" = eco ] && [ "$u" != off ] && [ -n "$e" ];then usage=$u;extra=$e;fi
+fi
+echo "$pmode $pmin $pwait $plearn $live $usage $extra"

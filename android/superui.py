@@ -53,4 +53,3 @@ for(const [id,name] of Object.entries(names)){
  s.parentNode.parentNode.htmlFor='pick-'+id;b.id='pick-'+id;
 }
 load();''')
-

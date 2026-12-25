@@ -104,4 +104,3 @@ load();""")
  h=h.replace("$('power').hidden=false;$('apps').hidden=true;", "$('power').hidden=false;$('edit').hidden=true;$('apps').hidden=true;")
  assert h.count('id="edit"')==1
  return h
-

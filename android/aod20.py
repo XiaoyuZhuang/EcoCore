@@ -24,4 +24,3 @@ async function readAod(cmd='read'){
 $('aodEnabled').onchange=()=>readAod($('aodEnabled').checked?'on':'off');
 $('aodRestore').onclick=()=>readAod('restore');
 load();''')
-

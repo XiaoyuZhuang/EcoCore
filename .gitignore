@@ -2,6 +2,7 @@
 /signing/
 /android/engine-base/AppOpt
 /android/assets/engine/
+/android/assets/eco-pressure
 /android/assets/home.html
 /android/check.js
 __pycache__/
@@ -11,4 +12,3 @@ __pycache__/
 *.keystore
 *.p12
 *.dpapi
-

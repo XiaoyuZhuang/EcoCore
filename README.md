@@ -2,9 +2,11 @@
 
 EcoCore 是为 **荣耀 WIN** 开发的 Android 调度与省电工具，由 **xyzhuang** 维护。
 
-**[下载 EcoCore v1.10.0 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.10.0/EcoCore-1.10.0.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
+**[下载 EcoCore v1.11.1 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.11.1/EcoCore-1.11.1.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
 
-APK 已内置调度引擎，无需另装模块。
+APK 已内置调度引擎，无需另装模块。已安装本仓库发布的 v1.10.0 的用户可以直接覆盖安装。
+
+**v1.11.1 新增性能压制**。在「限频」中开启后，EcoCore 会根据负载调整大核频率上限。默认关闭，已有的手动限频设置仍然有效。
 
 ## 机型适配
 
@@ -19,7 +21,7 @@ APK 已内置调度引擎，无需另装模块。
 | 页面 | 功能 |
 | --- | --- |
 | 线程 | 用户应用和预装应用的 CPU 核心分配，支持逐应用例外和纯文本编辑。核心系统服务交给系统。 |
-| 限频 | 设置大核、超大核和 GPU 的频率上限，以及 GPU 起步档位。 |
+| 限频 | 可选按负载压制大核频率，设置大核、超大核和 GPU 的频率上限，以及 GPU 起步档位。 |
 | 动态 | 按触摸状态切换活动与闲置刷新率上限，等待时间最低可设为 0.2 秒。 |
 | 后台 | 可选间歇限制联网或冻结缓存进程。亮屏和息屏可独立配置，共用 Doze 白名单。 |
 | 待机 | 息屏 CPU 和 GPU 限频、Doze 状态和模式、触摸提速持续时间、唤醒锁诊断、夜间息屏显示。 |
@@ -36,9 +38,36 @@ APK 已内置调度引擎，无需另装模块。
 
 实机测试覆盖了主要开关的写入、回读和恢复，整机续航收益仍需要断电对照测试。
 
+## 性能压制
+
+建议先试 **省电** 档，将上限最低值设为 **998.4 MHz**，降频等待设为 **0.5 秒**，启用自适应余量，再点「应用限频」。如需关闭，取消勾选后再次点「应用限频」。
+
+亮屏每 200 毫秒采样 CPU 0–5，结合最忙核心和平均负载平滑调整大核上限。轻度、省电、激进分别保留 22、5、0 个百分点的余量。激进档向下取频点。所有档位都受手动上限约束。息屏交给待机策略，未加入触摸加速或游戏豁免。
+
+<details>
+<summary>自适应余量的判定规则</summary>
+
+自适应参考若晴 V5 的判据，由 EcoCore 独立实现。每 60 个有效采样评估一次。负载至少 80%、当前频率达到上限的 90%、上限低于手动值且上调后已满一秒才累计。轻度、省电、激进分别累计 6、18、30 次可增加一档，两次增加至少间隔 30 秒。轻度最多加两档，其他最多一档。原始或平滑负载不高于 55% 时不叠加余量。两者同时不高于 55% 达 35 次且贴顶至多一次时减一档。息屏清空学习窗口和余量。
+
+</details>
+
+### 荣耀 WIN 插线测试
+
+在荣耀 WIN 上验证了调节和恢复。每组使用相同的 384 MiB 全零输入，通过 BusyBox gzip -1 固定在 CPU 2 压缩三次。手动上限 2227.2 MHz，最低上限 998.4 MHz，延迟 0.5 秒，开启自适应。
+
+| 版本及强度 | 三次耗时（秒） | policy0 超过 1900.8 MHz 的驻留占比 |
+| --- | --- | --- |
+| 1.11.0 省电 | 3.70 / 3.58 / 3.67 | 67.4%（744 / 1104） |
+| 1.11.1 省电 | 3.93 / 4.00 / 3.92 | 16.8%（201 / 1194） |
+| 1.11.1 激进 | 4.46 / 4.35 / 4.33 | 0%（0 / 1325） |
+
+新版省电档的平均耗时从 3.65 秒增加到 3.95 秒。高频运行时间减少，完成同一任务所需的时间也更长。
+
+驻留占比取自内核 `time_in_state` 的增量，含后台活动。各组按顺序执行。CPU 电能计数器在负载下未更新，以上数据无法确定节电量。[`pressure_test.c`](android/pressure_test.c) 可单独编译，用于验证调节逻辑。
+
 ## 本地构建
 
-需要 Windows、PowerShell 7、JDK 21、Android SDK Platform 35、Build Tools 35.0.0、Python 3 和 Node.js。请将 `JAVA_HOME` 指向 JDK，将 `ANDROID_SDK_ROOT` 指向 SDK，并让 `python.exe`、`node.exe` 在 PATH 中可用。
+需要 Windows、PowerShell 7、JDK 21、Android SDK Platform 35、Build Tools 35.0.0、Python 3、Node.js 和 Zig 0.14.1（将 zig.exe 加入 PATH 或设置 ECOCORE_ZIG 为完整路径）。请将 `JAVA_HOME` 指向 JDK，将 `ANDROID_SDK_ROOT` 指向 SDK，并让 `python.exe`、`node.exe` 在 PATH 中可用。
 
 从自己合法取得的兼容 AppOpt 模块中提取 ARM64 可执行文件 `AppOpt`，放入 `android/engine-base/AppOpt`，或将环境变量 `ECOCORE_APPOPT_BINARY` 指向该文件。仓库中的规则和脚本可以直接阅读和修改。原生引擎的实现源码不在本仓库。
 
@@ -51,6 +80,8 @@ APK 已内置调度引擎，无需另装模块。
 APK 生成在 `dist/`。首次构建会在本地 `signing/` 生成签名，后续覆盖安装需沿用同一把密钥。用新密钥构建的 APK 无法覆盖由其他密钥签名的已安装版本。
 
 ## 致谢
+
+感谢若晴 V5 提供的负载跟随和自适应余量设计思路。EcoCore 使用独立实现的 [C 监测程序](android/pressure.c) 和 [调节算法](android/pressure_policy.h)。
 
 感谢 **JZzz** 的 AppOpt。EcoCore 从 AppOpt 8E5 省电版起步，延续了逐应用核心分配的思路，并在此基础上重构了 APK、界面、动态策略和待机管理。
 
