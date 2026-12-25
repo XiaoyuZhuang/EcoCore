@@ -1,10 +1,18 @@
 # EcoCore
 
-EcoCore 是面向已取得 Root 权限的 Android 设备的调度与省电工具。项目由 **xyzhuang** 维护。目前在荣耀 AAP-AN00（骁龙 8 Elite Gen 5 / SM8850）和 KernelSU 环境实测。
+EcoCore 是为 **荣耀 WIN** 开发的 Android 调度与省电工具，由 **xyzhuang** 维护。
 
 **[下载 EcoCore v1.10.0 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.10.0/EcoCore-1.10.0.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
 
-适用于 Android 10 及以上的 ARM64 设备，需要 Root 和 KernelSU BusyBox。APK 已内置调度引擎，无需另装模块。
+APK 已内置调度引擎，无需另装模块。
+
+## 机型适配
+
+- **荣耀 WIN**（AAP-AN00，SM8850）已实测。
+- **荣耀 WIN RT** 理论上可用，尚未实测。CPU、GPU 频率档位和刷新率控制需在真机上验证。
+- 其他机型尚未验证。
+
+**运行要求**　Android 10 及以上、ARM64、Root 权限和 KernelSU BusyBox。
 
 ## 功能
 
@@ -26,7 +34,7 @@ EcoCore 是面向已取得 Root 权限的 Android 设备的调度与省电工具
 2. 如果此前启用了 AppOpt 或 EcoCore 的旧模块，先停用它，并确保旧调度进程已退出，再开启 APK 里的调度。
 3. 右上角总开关可暂停 EcoCore 策略。卸载或撤回 Root 前，请先关闭总开关并确认恢复完成。
 
-Android 10 是 APK 的最低安装版本。频率、动态刷新率等功能依赖厂商实现及设备提供的接口，其他机型的兼容性尚未验证。实机测试覆盖了主要开关的写入、回读和恢复，整机续航收益仍需要断电对照测试。
+实机测试覆盖了主要开关的写入、回读和恢复，整机续航收益仍需要断电对照测试。
 
 ## 本地构建
 
