@@ -1,0 +1,186 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>EcoCore</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f7f6;--fg:#142a28;--dim:#516864;--card:#fff;--line:#dae6e2;--accent:#076e60;--soft:#dff3eb;--game:#775009;--gold:#f9edcd;--other:#554996;--purple:#eeebff}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1617;--fg:#edf7f5;--dim:#a1b9b6;--card:#182324;--line:#2c3e3e;--accent:#7ce3c3;--soft:#193f37;--game:#fac979;--gold:#43351f;--other:#c5b7ff;--purple:#322e4b}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:850px;padding:0 14px calc(25px + env(safe-area-inset-bottom));background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}button,input,textarea{font:inherit;color:inherit;min-width:0;border:none;accent-color:var(--accent)}button,input{border-radius:12px;background:var(--card);padding:10px 12px}button{font-weight:600;cursor:pointer}button:active{opacity:.72}button:disabled{opacity:.52}header{padding:calc(13px + env(safe-area-inset-top)) 0 10px;position:sticky;top:0;background:var(--bg);z-index:2}h1{font-size:22px;margin:0;letter-spacing:-.7px;display:flex;align-items:center;gap:8px}svg{width:29px;height:29px;color:var(--accent)}.row,nav,.filters,footer{display:flex;align-items:center;gap:8px}.row{justify-content:space-between}small,footer,#count,.hint{color:var(--dim);font-size:12px}.plain{background:transparent;color:var(--accent);padding:7px}nav{padding:4px;border:1px solid var(--line);border-radius:15px;margin-top:12px;gap:4px}nav button{flex:1;background:transparent;color:var(--dim);padding:8px}.on,.primary{background:var(--accent);color:var(--bg)}#q,#find,#custom{flex:1;width:100%;border:1px solid var(--line);padding:11px}label{display:flex;align-items:center;gap:5px}input[type=checkbox]{width:17px;height:17px;margin:0}.filters{gap:15px;margin:12px 0;flex-wrap:wrap}#count{margin-left:auto}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(73px,1fr));gap:8px 6px}
+@media(max-width:349px){#grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.tile{position:relative;padding:10px 3px 8px;border:1px solid var(--line);border-radius:16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:109px}
+.tile.selected{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.tile.selected:after{content:'✓';position:absolute;right:4px;top:4px;background:var(--accent);color:var(--bg);border-radius:50%;width:19px}
+.icon{display:grid;place-items:center;position:relative;border-radius:14px;width:44px;height:44px;color:white;font-size:21px;margin-bottom:3px}.icon img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--card)}
+.name{width:100%;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mask{font:600 12px/1.45 monospace;overflow-wrap:anywhere;max-width:100%}.badge{max-width:100%;overflow-wrap:anywhere}.tag{font-size:12px;max-width:100%;padding:2px 7px;border-radius:7px;background:var(--soft);color:var(--accent)}.game{background:var(--gold);color:var(--game)}.other{background:var(--purple);color:var(--other)}.auto{color:var(--dim);background:var(--bg)}.src{font-size:10px;color:var(--dim);font-weight:400}.badge{display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:center}
+footer{justify-content:center;margin-top:20px}#bar{position:sticky;bottom:8px;background:var(--card);padding:10px;border:1px solid var(--line);border-radius:15px;box-shadow:0 3px 18px #0002}#text{width:100%;resize:vertical;height:calc(100dvh - 305px);min-height:260px;font:13px/1.8 monospace;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card);white-space:pre;overflow:auto;margin:10px 0;tab-size:2}
+dialog{width:min(100%,510px);margin:auto auto 0;border:0;border-radius:23px 23px 0 0;background:var(--card);color:var(--fg);padding:19px 18px calc(20px + env(safe-area-inset-bottom));max-height:90dvh}dialog::backdrop{background:#06101099}h2{font-size:18px;margin:0;overflow-wrap:anywhere}#desc,#more{overflow-wrap:anywhere}#presets{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:16px 0 10px}#presets button{background:var(--bg);padding:12px 5px;border:1px solid var(--line)}#presets b{display:block;font-size:17px}#presets .active{color:var(--accent);background:var(--soft);border-color:var(--accent)}#more{white-space:pre-wrap;max-height:135px;overflow:auto;color:var(--dim);font-size:12px}#msg,#err{color:#dc634b;overflow-wrap:anywhere}#msg{position:sticky;top:110px;background:var(--bg);z-index:1}#msg.good{color:var(--accent)}[hidden]{display:none!important}
+</style></head><body>
+<header><div class="row"><h1><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><rect x="5" y="5" width="22" height="22" rx="7"/><path d="M12 2v3m8-3v3M12 27v3m8-3v3M2 12h3m-3 8h3m22-8h3m-3 8h3M11 21l6-6m-5 5C7 12 17 12 21 10c0 7-1 12-9 10Z"/></svg>EcoCore</h1><small id="by">xyzhuang · v22</small><button class="plain" id="reload">↻ 刷新</button></div>
+<nav><button id="home" class="on">应用</button><button id="edit">纯文本</button></nav></header>
+<div id="msg" role="status">正在读取应用和调度规则…</div>
+<main id="apps" hidden><div class="row"><input id="q" type="search" placeholder="搜索应用名或包名"><button id="multi">多选</button></div>
+<div class="filters"><label><input type="checkbox" id="user" checked>用户应用</label><label><input type="checkbox" id="sys" checked>系统应用</label><span id="count"></span></div>
+<div id="grid"></div><div id="bar" class="row" hidden><button id="all">全选可见</button><button id="none">清空</button><button id="batch" class="primary">设置</button></div>
+<footer>点图标查看来源、核心范围及独立规则</footer></main>
+<section id="editor" hidden><div class="row"><input type="search" id="find" placeholder="查找应用名或包名"><button id="next">下一处</button></div>
+<p class="hint">用户应用、游戏和常用预装应用默认 0-5，核心服务等保留 auto。填写 包名=auto 交给系统，删除主进程行恢复默认。0-7 是显式指定八核。子进程和线程可单独设置，如 com.tencent.mm:push=0-2。YOYO 建议的 :cardmgr 和 :service 默认跟随主进程，单独指定时优先。</p>
+<textarea id="text" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
+<div class="row"><button id="reset">撤销未保存修改</button><button class="primary" id="save">保存并同步</button></div></section>
+<dialog id="sheet"><div class="row"><h2 id="title"></h2><button id="close" class="plain">取消</button></div><small id="desc"></small>
+<div id="presets"><button data-m="auto">系统<b>不接管</b></button><button data-m="0-5">省电<b>0–5</b></button><button data-m="0-2">其他<b>0–2</b></button></div>
+<div class="row"><input id="custom" placeholder="自定义，如 0-3,6"><button id="restore">恢复默认</button></div><p class="hint">标签按核心范围显示。选「系统」后立即交还调度。后台可用核心仍可能是 0-5。独立规则保留。</p>
+<div id="more"></div><div id="err" role="alert"></div><div class="row"><button id="jump">定位到纯文本</button><button id="apply" class="primary">保存</button></div></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),dir='/data/adb/modules/AppOpt',selected=new Set(),tiles=[...document.querySelectorAll('[data-m]')];
+let apps=[],base=new Set(),rules=new Map(),notes=[],snapshot='',stamp='',busy=false,multi=false,targets=[],ready=false,position=0,seq=0;
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const validPkg=/^[A-Za-z][\w.]*$/,keyRE=/^[A-Za-z][\w.]*(?:\:[\w.-]+)?(?:\{[^{}=]+\})?$/;
+const quote=s=>"'"+s.replaceAll("'","'\"'\"'")+"'";
+const maskOk=s=>/^[0-7](-[0-7])?(,[0-7](-[0-7])?)*$/.test(s)&&s.split(',').every(x=>x.length===1||x[0]<=x[2]);
+function run(cmd){
+ return new Promise((ok,no)=>{
+  const cb='_eco'+Date.now()+'_'+(++seq);
+  const timeout=setTimeout(()=>finish(1,'','读取超时，请刷新核对'),25000);
+  const finish=(code,out,err)=>{clearTimeout(timeout);delete window[cb];if(Number(code))no(Error(Number(code)===43?'配置已保存，但调度未成功重载，请刷新核对':Number(code)===42?'配置已被其他窗口修改，请刷新后再试':(err||'操作失败，请检查 Root 权限和规则格式').slice(0,220)));else ok((out||'').replace(/\r/g,''))};
+  const result=r=>finish(r?.errno??r?.code??0,r?.stdout??r?.out??'',r?.stderr??r?.err??'');
+  try{
+   if(window.webui?.exec)return window.webui.exec(cmd,finish);
+   if(window.kernelsu?.exec)return Promise.resolve(window.kernelsu.exec(cmd)).then(result,e=>finish(1,'',String(e)));
+   if(window.ksu?.exec){window[cb]=finish;const r=window.ksu.exec(cmd,'{}',cb);if(r?.then)r.then(result,e=>finish(1,'',String(e)));else if(r&&typeof r==='object')result(r);return}
+   if(window.exec_command)return finish(0,window.exec_command(cmd));
+   finish(1,'','请在 KernelSU 中打开 EcoCore')
+  }catch(e){finish(1,'',String(e))}
+ })
+}
+function msg(s,good=false){$('msg').textContent=s;$('msg').className=good?'good':''}
+function lock(v){busy=v;$('apps').inert=v;for(const id of ['save','apply','reload','close','jump','reset','edit','home','batch'])$(id).disabled=v;$('text').readOnly=v;$('sheet').onkeydown=e=>{if(busy)e.preventDefault()};$('sheet').inert=v}
+$('sheet').oncancel=e=>{if(busy)e.preventDefault()};
+function parse(text){
+ const rows=new Map(),comments=[],seen=new Set();
+ text.split('\n').forEach((line,i)=>{
+  let t=line.trim();if(!t)return;if(t.startsWith('#')){if(t!=='# 默认 0-5 · 只需在这里填写例外，删除整行即可恢复默认。')comments.push(t);return}
+  const [k,v,...rest]=t.split('=').map(x=>x.trim()),fail=s=>{throw Error('第 '+(i+1)+' 行'+s+' · '+t.slice(0,55))};
+  if(rest.length||!keyRE.test(k)||!v)fail('格式有误');
+  if(seen.has(k))fail('重复');seen.add(k);
+  if(v==='auto'&&validPkg.test(k)){if(base.has(k))rows.set(k,v);return}
+  if(!maskOk(v))fail('核心范围有误');
+  if(!validPkg.test(k)||v!=='0-5'||!base.has(k))rows.set(k,v)
+ });
+ return {rows,comments}
+}
+function value(p){return rules.get(p)||(base.has(p)?'0-5':'auto')}
+function full(){
+ const left=new Map(rules),lines=[];
+ for(const a of apps){lines.push(a.p+'='+value(a.p));left.delete(a.p)}
+ if(left.size)lines.push('',...[...left].map(([k,v])=>k+'='+v));
+ if(notes.length)lines.push('',...notes);
+ return lines.join('\n')+'\n'
+}
+function syncText(){snapshot=full();$('text').value=snapshot;position=0;$('text').scrollTop=0}
+function dirty(){return ready&&$('text').value!==snapshot}
+function page(edit){
+ if(!ready||busy)return;
+ if(!edit&&dirty()){msg('请先保存或撤销纯文本修改');return}
+ $('apps').hidden=edit;$('editor').hidden=!edit;$('home').classList.toggle('on',!edit);$('edit').classList.toggle('on',edit);msg('');window.scrollTo(0,0)
+}
+async function load(){
+ if(busy)return;if(dirty())return msg('请先保存或撤销纯文本修改');
+ lock(true);msg('正在读取调度规则…');
+ try{
+  const listing=await run('cd '+dir+' && sh sync-apps.sh list');
+  const [sys,users,defaults]=listing.trim().split('@@ECO@@');
+  const pkgs=s=>s.trim().split('\n').map(p=>p.replace(/^package:/,'')).filter(x=>validPkg.test(x));
+  if(!defaults||!pkgs(users).length||!pkgs(sys).length||!pkgs(defaults).length)throw Error('应用列表不完整，未更新');
+  const system=new Set(pkgs(sys)),all=[...new Set([...pkgs(users),...system])],meta=new Map();
+  for(let i=0;i<all.length;i+=75){
+   const part=all.slice(i,i+75);
+   try{let a=window.ksu.getPackagesInfo(JSON.stringify(part));if(typeof a==='string')a=JSON.parse(a);a.forEach((x,j)=>{if(x)meta.set(x.packageName||part[j],x)})}catch{}
+  }
+  const data=await run('cd '+dir+' && sha256sum exceptions.conf && cat exceptions.conf');
+  const hash=data.split(/\s/)[0];if(!/^[a-f0-9]{64}$/.test(hash))throw Error('未能校验例外配置');
+  const old=base;base=new Set(pkgs(defaults));let parsed;
+  try{parsed=parse(data.slice(data.indexOf('\n')+1))}catch(e){base=old;throw e}
+  apps=all.map(p=>{const m=meta.get(p)||{},n=String(m.appLabel||m.label||m.appName||m.name||p.split('.').pop());return {p,n,sys:system.has(p)}}).sort((a,b)=>a.sys-b.sys||a.n.localeCompare(b.n,'zh-CN'));
+  rules=parsed.rows;notes=parsed.comments;stamp=hash;ready=true;multi=false;selected.clear();syncText();render();$('apps').hidden=!$('editor').hidden;msg('');
+ }catch(e){msg(e.message)}finally{lock(false);updateBar()}
+}
+function visible(){
+ let q=$('q').value.trim().toLowerCase();
+ return apps.filter(a=>$(a.sys?'sys':'user').checked&&(a.n+' '+a.p).toLowerCase().includes(q))
+}
+function render(){
+ const list=visible();$('count').textContent=list.length+' 个';
+ $('grid').innerHTML=list.map(({p,n,sys})=>{
+  let v=value(p),[tag,cls]=({'0-7':['指定八核','game'],'0-5':['省电',''],'0-2':['其他','other'],auto:['系统','auto']})[v]||['自定义',''];
+  const hue=[...p].reduce((h,c)=>(h*31+c.charCodeAt(0))%360,0);
+  return '<button class="tile '+(selected.has(p)?'selected':'')+'" data-p="'+p+'" title="'+esc(n)+' · '+p+'"><span class="icon" style="background:hsl('+hue+' 42% 40%)">'+esc([...n][0])+'<img style="opacity:0" onload="this.style.opacity=1" loading="lazy" src="ksu://icon/'+p+'" alt="" onerror="this.remove()"></span><span class="name">'+esc(n)+'</span><span class="badge"><span class="tag '+cls+'">'+(tag==='自定义'?esc(v):tag)+'</span>'+'</span></button>'
+ }).join('');
+ if(!list.length)$('grid').textContent='没有匹配的应用';updateBar()
+}
+function updateBar(){$('bar').hidden=!multi;$('batch').disabled=busy||!selected.size;$('batch').textContent='设置 ('+selected.size+')';$('multi').textContent=multi?'完成':'多选'}
+function highlight(){$('err').textContent='';for(const b of tiles)b.classList.toggle('active',b.dataset.m===$('custom').value)}
+const reviewReasons={"android": "Android 框架资源，系统 UID", "android.ext.services": "扩展服务的设置与内容处理", "android.ext.shared": "ExtShared 共享组件", "androidhnext": "荣耀框架资源", "com.android.DeviceAsWebcam": "USB 摄像头实时视频链路", "com.android.adservices.api": "广告服务设置、衡量与隐私界面", "com.android.apps.tag": "NFC 标签内容查看，读卡服务另管", "com.android.appsearch.apk": "应用搜索索引与隔离存储任务", "com.android.backupconfirm": "备份还原确认窗口", "com.android.bluetooth": "蓝牙协议栈与音频连接", "com.android.bluetoothmidiservice": "蓝牙 MIDI 低时延传输", "com.android.calllogbackup": "通话记录备份任务，非通话引擎", "com.android.cameraextensions": "相机扩展代理参与实时拍摄", "com.android.captiveportallogin": "公共 Wi-Fi 登录网页", "com.android.carrierconfig": "运营商配置涉及蜂窝网络注册", "com.android.cellbroadcastreceiver.module": "小区广播告警接收", "com.android.cellbroadcastservice": "小区广播常驻服务", "com.android.certinstaller": "证书安装与信任链管理", "com.android.companiondevicemanager": "配套设备设置与管理", "com.android.compos.payload": "隔离编译载荷，无应用代码标志", "com.android.connectivity.resources": "网络连接服务资源", "com.android.credentialmanager": "凭据与自动填充", "com.android.cts.ctsshim": "CTS 测试占位包", "com.android.cts.priv.ctsshim": "特权 CTS 测试占位包", "com.android.devicelockcontroller": "设备锁定与配置", "com.android.dynsystem": "动态系统安装，系统 UID", "com.android.emergency": "紧急信息与灾害预警", "com.android.externalstorage": "外部存储文档提供器，跨应用文件访问", "com.android.eyedropper": "屏幕取色工具", "com.android.federatedcompute.services": "设备端联合计算任务", "com.android.frameworkres.overlay": "系统框架资源覆盖", "com.android.frameworkreshnext.overlay": "荣耀框架资源覆盖", "com.android.health.connect.backuprestore": "健康数据备份恢复", "com.android.healthconnect.controller": "健康数据授权管理与迁移界面", "com.android.hotspot2.osulogin": "热点注册登录界面", "com.android.incallui": "接听及通话界面", "com.android.inputdevices": "输入设备事件与键位映射", "com.android.intentresolver": "应用选择与分享窗口", "com.android.internal.systemui.navbar.gestural": "手势导航资源覆盖", "com.android.internal.systemui.navbar.hide": "隐藏导航栏资源覆盖", "com.android.internal.systemui.navbar.threebutton": "三键导航资源覆盖", "com.android.keychain": "系统密钥链", "com.android.localtransport": "系统备份传输，共用系统 UID", "com.android.location.fused": "融合定位与卫星定位代理", "com.android.managedprovisioning": "工作资料和设备所有者配置", "com.android.microdroid.empty_payload": "虚拟机空载荷", "com.android.mms.service": "彩信传输，电话 UID", "com.android.modulemetadata": "系统模块元数据", "com.android.mtp": "USB 媒体文件传输，可能影响峰值速度", "com.android.networkstack": "网络验证与协议栈", "com.android.networkstack.overlay": "网络栈资源覆盖", "com.android.networkstack.tethering": "网络共享常驻服务", "com.android.networkstack.tethering.overlay": "网络共享资源覆盖", "com.android.nfc": "NFC 读卡与支付链路", "com.android.ondevicepersonalization.services": "设备端个性化计算", "com.android.ons": "机会型网络与多卡切换", "com.android.packageinstaller": "安装卸载及权限确认链路", "com.android.pacprocessor": "代理自动配置解析影响联网", "com.android.permissioncontroller": "运行时权限控制器", "com.android.phone": "蜂窝电话与 SIM 服务", "com.android.printservice.recommendation": "打印服务推荐", "com.android.printspooler": "打印预览及队列", "com.android.providers.blockednumber": "来电阻止数据库", "com.android.providers.calendar": "日历数据和同步任务", "com.android.providers.contactkeys": "联系人密钥提供器", "com.android.providers.contacts": "联系人和通话记录共享数据库", "com.android.providers.downloads": "下载任务管理，可能影响高速下载", "com.android.providers.downloads.ui": "下载记录界面", "com.android.providers.media.module": "媒体存储与跨应用文件访问", "com.android.providers.partnerbookmarks": "浏览器合作书签", "com.android.providers.settings": "全局设置数据库", "com.android.providers.telephony": "电话及短信数据库", "com.android.providers.userdictionary": "用户词典数据", "com.android.proxyhandler": "网络代理处理", "com.android.rkpdapp": "远程密钥供应", "com.android.safetycenter.resources": "安全中心资源", "com.android.sdksandbox": "应用 SDK 隔离运行环境", "com.android.se": "安全元件与智能卡", "com.android.server.telecom": "通话路由与紧急呼叫", "com.android.server.telecomui": "电话账户与通话管理界面", "com.android.settings": "系统设置共用系统 UID，涉及网络及系统配置", "com.android.settings.intelligence": "设置搜索与推荐", "com.android.sharedstoragebackup": "共享存储备份", "com.android.shell": "ADB Shell，调试与故障恢复", "com.android.simappdialog": "SIM 卡交互确认", "com.android.statementservice": "应用链接域名验证", "com.android.stk": "运营商 SIM 工具链", "com.android.systemui": "状态栏、锁屏和系统界面", "com.android.systemui.overlay": "系统界面资源覆盖", "com.android.uwb.resources": "超宽带资源", "com.android.virtualdevicemanager": "虚拟设备管理和授权界面", "com.android.virtualmachine.res": "虚拟机资源", "com.android.vpndialogs": "VPN 连接与授权确认", "com.android.wallpaperbackup": "壁纸备份", "com.android.webapp.service": "网页应用服务", "com.android.wifi.dialog": "Wi-Fi 交互与连接提示", "com.android.wifi.resources": "Wi-Fi 服务资源", "com.android.wifi.resources.overlay": "Wi-Fi 资源覆盖", "com.baidu.input_hihonor": "百度输入法，实时输入路径", "com.bjbyhd.screenreader_hihonor": "无障碍读屏及交互反馈", "com.google.android.configupdater": "Google 配置下载更新", "com.google.android.ext.shared": "Google 扩展共享组件", "com.google.android.gms": "Google 服务框架依赖与推送", "com.google.android.gms.location.history": "位置记录组件，无应用代码标志", "com.google.android.gms.policy_sidecar_aps": "Google 策略辅助更新", "com.google.android.gsf": "Google 共享设置和注册服务", "com.google.android.overlay.gmsconfig.common": "Google 服务配置覆盖", "com.google.android.printservice.recommendation": "Google 打印推荐", "com.google.android.projection.gearhead": "车载投屏及行车交互", "com.google.android.tts": "语音合成，读屏与导航依赖", "com.google.android.webview": "多应用共用 WebView 运行环境", "com.hihonor.aipluginengine": "AI 插件主进程及资源管理，排除独立风险检测进程", "com.hihonor.airlink": "系统级设备互联，系统 UID", "com.hihonor.android.AutoRegSms": "运营商短信注册", "com.hihonor.android.FloatTasks": "系统悬浮任务与多窗口控制", "com.hihonor.android.UEInfoCheck": "蜂窝终端信息校验", "com.hihonor.android.airsharing": "系统投屏与实时传输", "com.hihonor.android.chr": "系统常驻通信诊断", "com.hihonor.android.hnaps": "系统常驻显示与性能配置", "com.hihonor.android.instantonline": "即时在线业务服务", "com.hihonor.android.internal.app": "系统级意图分发，系统 UID", "com.hihonor.android.launcher": "桌面手势与应用启动", "com.hihonor.android.magicx.media.audioengine": "实时录音与音频引擎", "com.hihonor.android.projectmenu": "工程诊断和升级入口，系统 UID", "com.hihonor.android.pushagent": "系统推送代理，消息到达时效", "com.hihonor.android.upgradeguide": "系统升级使用引导", "com.hihonor.android.wfdft": "直连设备列表及传输任务", "com.hihonor.aod": "息屏显示与系统电源状态", "com.hihonor.assetsync": "用户资产同步", "com.hihonor.assetsyncservice": "系统级资产提供器，系统 UID", "com.hihonor.audioaccessorymanager": "音频外设连接与切换", "com.hihonor.awareness": "场景感知与插件调度，不修改语音引擎", "com.hihonor.behaviorauth": "行为认证", "com.hihonor.bluetooth": "蓝牙联系人导入，协议栈独立", "com.hihonor.browserhomepage": "浏览器主页与书签", "com.hihonor.cameraextension": "视频通话美颜与云台实时控制", "com.hihonor.cipservice": "CIP 后台信息服务，仅限定独立主进程", "com.hihonor.coauthservice": "协同身份认证", "com.hihonor.contacts.sync": "联系人同步，不修改联系人数据库", "com.hihonor.controlcenter": "控制中心及手势入口", "com.hihonor.cooperatedconfig": "系统级协同配置，共用系统 UID", "com.hihonor.credentialmanager.overlay": "凭据管理资源覆盖", "com.hihonor.crossdeviceserviceshare": "跨设备内容分享", "com.hihonor.deskclock": "闹钟唤醒与响铃", "com.hihonor.desktop.explorer": "桌面模式系统外壳，系统 UID", "com.hihonor.desktop.systemui": "外接屏系统界面", "com.hihonor.detectrepair": "故障检测与修复，共用系统 UID", "com.hihonor.deviceauth": "设备认证", "com.hihonor.devicefinder": "设备找回和锁定", "com.hihonor.devicegroupmanage": "设备分组与管理", "com.hihonor.devicemanager": "设备管理首页、快捷方式与推荐", "com.hihonor.dms": "跨设备媒体实时播放", "com.hihonor.dmsdp": "分布式设备基础服务", "com.hihonor.dsdscardmanager": "双卡管理与蜂窝配置", "com.hihonor.easygo": "EasyGo 适配组件，未识别独立业务入口", "com.hihonor.eyesense": "用眼统计和护眼提示", "com.hihonor.featurelayer.sharedfeature.stylus": "触控笔共享功能包", "com.hihonor.fido.uafclient": "FIDO 身份验证", "com.hihonor.fileservice": "文件预览与智能读写工具", "com.hihonor.findmydevice": "查找设备与远程操作", "com.hihonor.fitness.healthservice": "运动健康后台同步和记录", "com.hihonor.game.kitserver": "游戏系统服务，系统 UID", "com.hihonor.globalwrite": "全局书写应用层功能", "com.hihonor.gtxdrivers": "图形驱动包", "com.hihonor.handoff": "跨设备接续和卡片入口", "com.hihonor.hiview": "系统日志及故障采集，系统 UID", "com.hihonor.hiviewpush": "系统诊断推送，系统 UID", "com.hihonor.hiviewtunnel": "系统诊断通信，系统 UID", "com.hihonor.hnasm": "FIDO 认证管理", "com.hihonor.hndockbar": "侧边栏提示、多窗设置与智能快捷入口", "com.hihonor.hnpanpayservice": "支付安全元件管理", "com.hihonor.hnstartupguide": "首次启动与设备初始化", "com.hihonor.iaware": "系统资源及应用调度", "com.hihonor.iconnect": "外设即连与连接状态管理", "com.hihonor.id": "荣耀账户登录与认证", "com.hihonor.imedia.sws": "耳机音效和通话增强", "com.hihonor.keychain": "荣耀密钥链与生物识别", "com.hihonor.lbs": "系统位置服务", "com.hihonor.linktime": "消息与内容业务管理", "com.hihonor.livewallpaper.paradise": "动态壁纸及桌面宠物", "com.hihonor.mageruntime": "Mage 运行库，未识别独立业务入口", "com.hihonor.magickey": "快捷键设置与 AI 按键应用层服务", "com.hihonor.magicvoice": "YOYO 语音助手主界面与内容功能，独立交互服务不加规则", "com.hihonor.maplib": "地图共享库", "com.hihonor.mcs.media.avfoundation": "媒体基础框架库", "com.hihonor.mediadatacenter": "媒体数据整理与云端配置", "com.hihonor.medialibrary": "图库媒体库维护", "com.hihonor.mediaprocessor": "媒体后处理及 HDR 参数管理", "com.hihonor.mmitest": "硬件检测与校准，系统 UID", "com.hihonor.mocoolengine": "引擎远程内容提供器，仅匹配包名", "com.hihonor.motionservice": "系统运动识别与手势", "com.hihonor.msdp": "传感器及动作识别基础服务", "com.hihonor.nearby": "附近设备发现和连接基础服务", "com.hihonor.newcall.overlay": "新通话资源覆盖", "com.hihonor.numberidentity": "号码标记与在线识别，需关注来电识别延迟", "com.hihonor.ouc": "系统 OTA 验证与升级", "com.hihonor.parallelspace": "应用分身管理与数据迁移", "com.hihonor.parentcontrol": "家长管控、位置提醒与访问限制", "com.hihonor.phone.recorder": "实时通话录音", "com.hihonor.phoneservice": "我的荣耀、客服与使用帮助，独立于电话服务", "com.hihonor.powergenie": "温控、电源与频率策略", "com.hihonor.printservice": "内置打印及 PDF 渲染", "com.hihonor.privatespace": "隐私空间认证与切换", "com.hihonor.rcsserviceapplication": "运营商 RCS 消息与注册", "com.hihonor.recordassistant": "AI 通话辅助和实时语音处理", "com.hihonor.redteamobile.roaming": "漫游网络与 SIM 切换", "com.hihonor.regservice": "移动网络注册", "com.hihonor.remotepassword": "远程凭据管理", "com.hihonor.searchservice": "系统级搜索基础服务，系统 UID", "com.hihonor.secime": "安全输入法", "com.hihonor.securitypluginbase": "安全扫描与防护插件", "com.hihonor.securityserver": "系统安全常驻服务", "com.hihonor.synergy": "系统级协同存储与通信", "com.hihonor.systemappsupdater": "系统应用更新列表和提醒", "com.hihonor.systemmanager": "系统管家、电源管理与拦截", "com.hihonor.systemserver": "荣耀系统服务宿主", "com.hihonor.trustagent": "信任代理及解锁", "com.hihonor.trustcircle": "可信设备认证", "com.hihonor.trustspace": "系统信任空间与访问隔离", "com.hihonor.virtualinput": "虚拟输入与实时控制", "com.hihonor.visionengine": "视觉识别主进程，独立加速服务不加规则", "com.hihonor.voiceengine": "语音唤醒及实时语音识别", "com.honor.datapulse": "DataPulse 应用层数据处理，限定包名", "com.honor.gpudrivers": "GPU 驱动资源", "com.microsoft.deviceintegrationservice": "微软跨设备应用集成", "com.microsoftsdk.crossdeviceservicebroker": "微软设备间服务代理", "com.newcall": "增强通话内容与媒体", "com.os.callservice": "VoIP 电话链路", "com.qti.dpmserviceapp": "高通数据端口常驻管理", "com.qti.qcc": "高通常驻设备诊断组件", "com.qualcomm.location": "高通网络与融合定位", "com.qualcomm.qcrilmsgtunnel": "无线电接口消息传输", "com.qualcomm.qti.cne": "高通连接引擎", "com.qualcomm.qti.telephonyservice": "高通电话及 IMS 数据通道", "com.qualcomm.qti.workloadclassifier": "负载分类与调度反馈", "com.qualcomm.timeservice": "系统时间同步", "com.sohu.inputmethod.sogou.honor": "搜狗输入法，实时输入路径", "com.unionpay.tsmservice": "银联安全支付和卡片管理", "org.codeaurora.ims": "IMS 通话与注册", "vendor.qti.bluetooth.xpan": "蓝牙扩展音频传输", "vendor.qti.hardware.cacert.server": "硬件证书服务", "vendor.qti.imsdatachannel": "IMS 数据通道", "vendor.qti.iwlan": "Wi-Fi 通话与蜂窝网络切换"};
+function openSheet(t){
+ if(busy||!t.length)return;
+ targets=t;const one=t.length===1,a=apps.find(x=>x.p===t[0]);
+ $('title').textContent=one?a.n:'批量设置 · '+t.length+' 个应用';
+ $('desc').textContent=one?a.p+' · '+(a.sys?'系统应用':'用户应用（含游戏）')+' · 默认 '+(base.has(a.p)?'0-5':'auto'):'仅修改下方所选应用';
+ $('custom').value=one?value(a.p):'';highlight();$('jump').hidden=!one;
+ $('more').textContent=one?[...rules].filter(([k])=>k.startsWith(a.p+':')||k.startsWith(a.p+'{')).map(([k,v])=>k+'='+v).join('\n'):apps.filter(x=>selected.has(x.p)).map(x=>x.n).join('、');
+ if(one&&a.sys&&reviewReasons[a.p])$('more').textContent='用途与默认策略参考 · '+reviewReasons[a.p]+'\n'+$('more').textContent;
+ if(one&&a.p==='com.hihonor.assistant')$('more').textContent='卡片管理和建议服务默认跟随主进程，独立规则优先。\n'+$('more').textContent;
+ $('err').textContent='';$('sheet').showModal()
+}
+async function commit(rows,comments){
+ if(busy)return;
+ const data=[...comments,...[...rows].map(([k,v])=>k+'='+v)].join('\n')+'\n';
+ const removed=[...rules.keys()].some(k=>!rows.has(k)&&!base.has(k))||[...rows].some(([k,v])=>v==='auto'&&rules.get(k)!=='auto');
+ lock(true);const dialog=$('sheet').open;
+ if(dialog)$('err').textContent='保存中…';else msg('保存中…');
+ try{
+  let result=(await run('cd '+dir+" && printf '%s' "+quote(data)+' | sh sync-apps.sh save '+stamp)).trim();let hash=result.split(/\s/)[0];
+  if(!/^[a-f0-9]{64}$/.test(hash))throw Error('未收到保存结果，请刷新核对');
+  stamp=hash;rules=rows;notes=comments;selected.clear();multi=false;syncText();render();if(dialog)$('sheet').close();if(result.includes('ECO_RELEASE_PARTIAL'))msg('已保存，部分线程未能交还系统，可能仍保留旧限制。');else msg(removed?'已保存，已撤销对应限制，保留独立规则。':'已保存并同步，调度规则已更新',true)
+ }catch(e){if(dialog)$('err').textContent=e.message;else msg(e.message)}finally{lock(false);updateBar()}
+}
+$('apply').onclick=()=>{
+ let v=$('custom').value.trim();
+ if(v!=='默认'&&v!=='auto'&&!maskOk(v)){$('err').textContent='请输入 0 到 7 的核心范围或 auto';return}
+ let next=new Map(rules);
+ for(const p of targets){if(v==='默认'||(v==='auto'&&!base.has(p))||(v==='0-5'&&base.has(p)))next.delete(p);else next.set(p,v)}
+ if(!ack(next))return;commit(next,notes)
+};
+function ack(next){
+ let count=[...next].filter(([k,v])=>v!=='auto'&&!base.has(k.split(/[:{]/)[0])&&rules.get(k)!==v).length;
+ return !count||confirm('有 '+count+' 条规则涉及默认不接管的应用，可能包括关键系统服务。确认手动指定核心吗？')
+}
+$('save').onclick=()=>{try{const {rows,comments}=parse($('text').value);if(!ack(rows))return;
+ if([...rules.keys()].some(k=>!rows.has(k))&&!confirm('将移除部分例外并恢复默认，确定保存？'))return;commit(rows,comments)}catch(e){msg(e.message)}};
+$('home').onclick=()=>page(false);$('edit').onclick=()=>page(true);
+$('reload').onclick=load;$('reset').onclick=()=>{$('text').value=snapshot;msg('')};
+function filterChanged(){if(multi){const shown=new Set(visible().map(a=>a.p));for(let p of selected)if(!shown.has(p))selected.delete(p)}render()}
+$('q').oninput=filterChanged;
+for(let id of ['sys','user'])$(id).onchange=()=>{if(!$('sys').checked&&!$('user').checked)$(id==='sys'?'user':'sys').checked=true;filterChanged()};
+$('multi').onclick=()=>{multi=!multi;selected.clear();render()};
+$('all').onclick=()=>{for(let a of visible())selected.add(a.p);render()};
+$('none').onclick=()=>{selected.clear();render()};
+$('batch').onclick=()=>openSheet([...selected]);
+$('grid').onclick=e=>{const b=e.target.closest('[data-p]');if(!b||busy)return;let p=b.dataset.p;if(!multi)return openSheet([p]);if(selected.has(p))selected.delete(p);else selected.add(p);b.classList.toggle('selected',selected.has(p));updateBar()};
+$('close').onclick=()=>$('sheet').close();$('custom').oninput=highlight;
+for(let b of tiles)b.onclick=()=>{$('custom').value=b.dataset.m;highlight()};
+$('restore').onclick=()=>{$('custom').value='默认';highlight();$('err').textContent='按各应用的默认策略恢复，核心服务保留系统调度。'};
+$('text').oninput=()=>msg(dirty()?'有未保存修改':'');
+$('find').oninput=()=>position=0;
+function findNext(){
+ let q=$('find').value.trim().toLowerCase();if(!q)return;
+ let names=new Set(apps.filter(a=>a.n.toLowerCase().includes(q)).map(a=>a.p));
+ const t=$('text'),lines=t.value.split('\n');for(let j=0;j<lines.length;j++){
+ let i=(position+j)%lines.length,l=lines[i];
+ if(l.toLowerCase().includes(q)||names.has(l.split('=')[0])){
+ let start=lines.slice(0,i).reduce((n,x)=>n+x.length+1,0);t.focus();t.setSelectionRange(start,start+l.length);t.scrollTop=Math.max(0,i*parseFloat(getComputedStyle(t).lineHeight)-50);position=i+1;return
+ }}msg('未找到匹配项')
+}
+$('next').onclick=findNext;$('find').onkeydown=e=>{if(e.key==='Enter')findNext()};
+$('jump').onclick=()=>{let key=targets[0]+'=';$('sheet').close();page(true);$('find').value=key;position=$('text').value.split('\n').findIndex(l=>l.startsWith(key));if(position<0)position=0;findNext()};
+load();
+
+</script></body></html>
+

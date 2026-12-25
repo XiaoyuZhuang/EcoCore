@@ -1,0 +1,14 @@
+/dist/
+/signing/
+/android/engine-base/AppOpt
+/android/assets/engine/
+/android/assets/home.html
+/android/check.js
+__pycache__/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.dpapi
+
