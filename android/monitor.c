@@ -475,3 +475,4 @@ int main(int argc,char **argv){
     }
     closeFeed(&screen);return result;
 }
+

@@ -2,9 +2,19 @@
 
 EcoCore 是为 **荣耀 WIN** 开发的 Android 调度与省电工具，由 **xyzhuang** 维护。
 
-**[下载 v1.14.1 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.14.1/EcoCore-1.14.1.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
+**[下载 v1.14.3 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.14.3/EcoCore-1.14.3.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
 
 APK 已内置调度引擎，无需另装模块。已安装本仓库发布的 v1.10.0 的用户可以直接覆盖安装。
+
+## v1.14.3
+
+复用图标节点，图片加载失败时才使用首字。叶子在右上角，系统芯片在右下角。「其他」列出 0–2 的主进程和独立子规则。带紫色说明的卡片只编辑对应子规则，恢复默认会移除该子规则。主进程可以同时保留 0–5。
+
+全新安装预设把 5 个常驻子进程从默认的 0–7 收紧到 0–5，不再占用超大核：`com.hihonor.awareness:dp.ofdb`、`com.hihonor.brain:offline`、`com.hihonor.aipluginengine:llmservice`、`com.microsoft.appmanager:pnsvc`、`com.hihonor.photos:vision`。主进程规则不变，可在「其他」中单独编辑或恢复默认。升级安装不会改动已有规则，仅全新安装和「一键恢复预设」应用这份预设。
+
+## v1.14.2
+
+线程页可按主进程的实际调度配置筛选。选「省电」只显示 0–5，选「系统」只显示由系统调度的应用，选「其他」显示 0–2。有其他核心组合时还可选「自定义」。图标右上角标与筛选栏对应。筛选可叠加应用来源和搜索条件，不会自动勾选或修改配置。
 
 ## v1.14.1
 
@@ -54,6 +64,7 @@ APK 已内置调度引擎，无需另装模块。已安装本仓库发布的 v1.
 首次授权时，仅在全新环境的荣耀 WIN（AAP-AN00、SM8850）尝试应用以下设置。已有配置不会重置，部分策略仅本次开机有效。
 
 - 大核 1996.8 MHz，超大核 1977.6 MHz，GPU 最高 826 MHz、起步 160 MHz。激进压制，最低上限 883.2 MHz，等待 0.5 秒，开启自适应。
+- 线程默认 0–5（不含超大核），核心系统服务交给系统。预设例外含 3 条 0–2 子规则，以及 5 条把常驻子进程收紧到 0–5 的子规则。
 - 动态刷新率跟随系统，闲置 0.2 秒后上限 60 Hz。息屏大核 883.2 MHz，超大核 1017.6 MHz，GPU 342 MHz。
 - 触摸提速 0 毫秒，夜间暂停息屏显示，激进待机 20 秒。亮屏和息屏均配置后台冻结，间隔 3 分钟、开放 30 秒。可能延迟推送，请先检查后台状态和白名单。
 - 默认跟随系统主题，启用触感反馈。
