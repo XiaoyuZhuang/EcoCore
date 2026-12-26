@@ -10,31 +10,85 @@ I=/proc/sys/walt/input_boost/input_boost_ms
 bb=/data/adb/ksu/bin/busybox
 boot=$(cat /proc/sys/kernel/random/boot_id)
 fast=inactive_to=20000,idle_after_inactive_to=20000
-gethz(){ settings --user 0 get system peak_refresh_rate; }
-puthz(){
- if [ "$1" = null ];then settings --user 0 delete system peak_refresh_rate >/dev/null
- else settings --user 0 put system peak_refresh_rate "$1";fi
- [ "$(gethz)" = "$1" ]
+# Settings keys (peak/min_refresh_rate, user_refresh_rate ...) only change the
+# DisplayModeDirector's *desired* specs on HONOR/HyperOS-like builds; the panel
+# is driven by the active SurfaceFlinger display mode. Switch that mode directly
+# through "service call SurfaceFlinger 1035 i32 <sf-mode-id>". Memory-only: no
+# system settings are written, so reboot/uninstall leaves nothing behind.
+HZ=/system/bin/service
+sfmodes(){
+ [ -s hz.modes ] || {
+  dumpsys display | awk '
+   /^    mSfDisplayModes=/{on=1;next}
+   on && /^      DisplayMode\{id=/{
+    match($0,/id=[0-9]+/);id=substr($0,RSTART+3,RLENGTH-3)
+    match($0,/peakRefreshRate=[0-9.]+/);f=substr($0,RSTART+16,RLENGTH-16)
+    split(f,a,".");if(id!=""&&a[1]!="")print a[1],id
+   }
+   on && !/^      DisplayMode\{id=/{exit}
+  ' >hz.modes.tmp && mv hz.modes.tmp hz.modes || return 1
+ }
+ [ -s hz.modes ]
 }
+sfid(){
+ local want=$1 id
+ sfmodes || return 1
+ id=$(awk -v w="$want" '$1==w{print $2;exit}' hz.modes)
+ [ -n "$id" ] || { rm -f hz.modes;return 1; }
+ echo "$id"
+}
+sfnow(){
+ local line f
+ line=$(dumpsys display | grep -m1 -o 'mActiveSfDisplayMode=DisplayMode{[^}]*}') || return 1
+ [ -n "$line" ] || return 1
+ f=$(echo "$line"|awk -F'peakRefreshRate=' '{split($2,a,",");print a[1]}')
+ [ -n "$f" ] || return 1
+ echo "${f%%.*}"
+}
+sfcall(){
+ local out
+ out=$("$HZ" call SurfaceFlinger 1035 i32 "$1" 2>&1) || return 1
+ case "$out" in *'Parcel(NULL)'*) ;; *)return 1;;esac
+}
+bootfps(){
+ if [ -s hz.boot ];then read -r v <hz.boot;echo "$v";return 0;fi
+ local v
+ v=$(cmd display get-active-display-mode-at-start 0 2>/dev/null|awk '{print $NF}')
+ v=${v%%.*}
+ case "$v" in ''|*[!0-9]*)v=60;;esac
+ echo "$v" >hz.boot.tmp && mv hz.boot.tmp hz.boot
+ echo "$v"
+}
+gethz(){ if [ -s hz.state ];then read -r v <hz.state;echo "$v";else sfnow;fi; }
+# Legacy settings-era state: restore those keys once, then forget it.
 restorehz(){
- [ -s low.hz ] || return 0
- read -r prior last <low.hz
- if [ "$(gethz)" = "${last:-60.0}" ];then puthz "$prior" || return 1;fi
- rm -f low.hz
+ if [ -s low.hz ];then
+  local peak min last
+  read -r peak min last <low.hz
+  if [ -z "$last" ];then last=$min;min=null;fi
+  if [ "$(settings --user 0 get system peak_refresh_rate)" = "$last" ];then
+   if [ "$peak" = null ];then settings --user 0 delete system peak_refresh_rate >/dev/null
+   else settings --user 0 put system peak_refresh_rate "$peak" >/dev/null;fi
+  fi
+  if [ "$(settings --user 0 get system min_refresh_rate)" = "$last" ];then
+   if [ "$min" = null ];then settings --user 0 delete system min_refresh_rate >/dev/null
+   else settings --user 0 put system min_refresh_rate "$min" >/dev/null;fi
+  fi
+  rm -f low.hz
+ fi
+ switchhz 0
 }
 switchhz(){
- local target=$1 current prior last
- if [ "$target" = 0 ];then restorehz;return $?;fi
- target=$target.0
- current=$(gethz) || return 1
- prior=$current
- if [ -s low.hz ];then
-  read -r prior last <low.hz
-  [ "$current" = "${last:-60.0}" ] || { rm -f low.hz;return 1; }
- fi
- [ "$current" != "$target" ] || return 0
- echo "$prior $target" >low.tmp && mv low.tmp low.hz || return 1
- puthz "$target"
+ local target=$1 want cur id
+ if [ "$target" = 0 ];then want=$(bootfps);else want=$target;fi
+ [ -n "$want" ] || return 1
+ cur=$(sfnow) || return 1
+ if [ "$cur" = "$want" ];then echo "$want" >hz.state.tmp && mv hz.state.tmp hz.state;return 0;fi
+ id=$(sfid "$want") || return 1
+ sfcall "$id" || return 1
+ sleep .4
+ [ "$(sfnow)" = "$want" ] || return 1
+ echo "$want" >hz.state.tmp && mv hz.state.tmp hz.state
 }
 # Split a decimal number of seconds without external commands in the worker.
 parseDelay(){
@@ -48,16 +102,13 @@ parseDelay(){
 }
 display(){
  parseDelay "$1" || return 1
- case "$2/$3" in 0/60|0/90|0/120|90/60|120/60|120/90) ;;*)return 1;;esac
+ case "$2" in 0|60|90|120) ;;*)return 1;;esac
+ case "$3" in 60|90|120) ;;*)return 1;;esac
  delay=$1;high=$2;lowHz=$3
 }
 checkpanel(){
- local min panel
- min=$(settings --user 0 get system min_refresh_rate)
- [ "$min" = null ] || [ "${min%%.*}" -le "$lowHz" ] || return 1
- panel=$(dumpsys display |grep 'DisplayDeviceInfo'|head -1)
- echo "$panel"|grep -Fq "fps=$lowHz." || return 1
- [ "$high" = 0 ] || echo "$panel"|grep -Fq "fps=$high."
+ sfmodes || return 1
+ awk -v a="$lowHz" -v b="$high" 'BEGIN{x=0;y=0}{if($1==a)x=1;if(b!=0&&$1==b)y=1}END{exit !(x&&(b==0||y))}' hz.modes
 }
 policy(){
  x=0;y=0;z=0

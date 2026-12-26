@@ -3,73 +3,143 @@ export PATH=/system/bin:/system/xbin
 umask 077
 cd /data/adb/ecocore-apk || exit 60
 bb=/data/adb/ksu/bin/busybox
-key=aod_display_mode
 
-get_value(){
- settings --user 0 get secure "$key" </dev/null
+tmin(){
+ h=${1%%:*}; m=${1##*:}; h=${h#0}; m=${m#0}
+ echo $(( ${h:-0} * 60 + ${m:-0} ))
 }
-set_value(){
- settings --user 0 put secure "$key" "$1" </dev/null || return 1
- [ "$(get_value)" = "$1" ]
+valid_time(){
+ case "$1" in [01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) return 0;; esac
+ return 1
+}
+# aod.conf: "START END MASK"; mask bit0 = aod_display_mode, bit1 = aod_switch.
+# Missing or invalid file uses the built-in default 23:00-09:00 with both keys.
+load_conf(){
+ start=23:00; end=09:00; mask=3
+ if [ -f aod.conf ];then
+  read -r a b c <aod.conf 2>/dev/null
+  if valid_time "${a:-}" && valid_time "${b:-}" && [ "$a" != "$b" ];then
+   case "${c:-}" in 1|2|3) start=$a; end=$b; mask=$c;; esac
+  fi
+ fi
 }
 period(){
- case "$(date +%H)" in
-  23|0[0-8]) echo night;;
-  09|1[0-9]|2[0-2]) echo day;;
-  *) return 1;;
- esac
+ n=$(tmin "$(date +%H:%M)"); s=$(tmin "$start"); e=$(tmin "$end")
+ if [ "$s" -lt "$e" ];then
+  if [ "$n" -ge "$s" ] && [ "$n" -lt "$e" ];then echo night;else echo day;fi
+ else
+  if [ "$n" -ge "$s" ] || [ "$n" -lt "$e" ];then echo night;else echo day;fi
+ fi
+}
+get_val(){ settings --user 0 get secure "$1" </dev/null; }
+put_val(){
+ settings --user 0 put secure "$1" "$2" </dev/null || return 1
+ [ "$(get_val "$1")" = "$2" ]
+}
+read_applied(){
+ applied=0
+ [ -f aod.applied ] && read -r applied <aod.applied 2>/dev/null
+ case "$applied" in 0|1|2|3) ;; *) applied=0;; esac
+}
+# A pre-AOD2 install has no aod.applied. Its night state only ever zeroed
+# aod_display_mode, so treat "night in progress without a config file" as bit0.
+migrate(){
+ [ -f aod.applied ] && return 0
+ applied=0
+ if [ ! -f aod.conf ] && [ -f aod.period ] && [ "$(cat aod.period 2>/dev/null)" = night ];then
+  applied=1
+ fi
+ echo "$applied" >aod.applied || return 1
+}
+# Move the two settings from their current zeroed set to the target set.
+reconcile(){
+ migrate || return 1
+ read_applied; have=$applied; want=$1
+ if [ $((have & 2)) -ne 0 ] && [ $((want & 2)) -eq 0 ];then put_val aod_switch 1 || return 1;fi
+ if [ $((have & 1)) -ne 0 ] && [ $((want & 1)) -eq 0 ];then put_val aod_display_mode 1 || return 1;fi
+ if [ $((want & 1)) -ne 0 ] && [ $((have & 1)) -eq 0 ];then put_val aod_display_mode 0 || return 1;fi
+ if [ $((want & 2)) -ne 0 ] && [ $((have & 2)) -eq 0 ];then put_val aod_switch 0 || return 1;fi
+ echo "$want" >aod.applied
 }
 apply_period(){
  [ -f aod.enabled ] && [ ! -e disable ] || return 0
- current=$(period) || return 1
+ load_conf
+ cur=$(period) || return 1
  last=
- if [ -f aod.period ];then read -r last <aod.period;fi
- [ "$current" != "$last" ] || return 0
- if [ "$current" = night ];then value=0;else value=1;fi
- if [ "$(get_value)" != "$value" ];then set_value "$value" || return 1;fi
- echo "$current" >aod.period
+ [ -f aod.period ] && read -r last <aod.period 2>/dev/null
+ [ "$cur" != "$last" ] || return 0
+ if [ "$cur" = night ];then target=$mask;else target=0;fi
+ reconcile "$target" || return 1
+ echo "$cur" >aod.period
+}
+restore_all(){
+ migrate || return 1
+ read_applied; bits=$((applied | mask))
+ if [ $((bits & 2)) -ne 0 ];then put_val aod_switch 1 || return 1;fi
+ if [ $((bits & 1)) -ne 0 ];then put_val aod_display_mode 1 || return 1;fi
+ echo 0 >aod.applied
 }
 start(){
  [ -f aod.enabled ] && [ ! -e disable ] || return 0
  nohup "$bb" setsid "$bb" flock -n aod.native.lock "$PWD/eco-monitor" aod </dev/null >/dev/null 2>&1 &
 }
-if [ "$1" = native-tick ];then
- "$bb" flock -x aod.lock sh /data/adb/ecocore-apk/aod.sh tick
- exit $?
-fi
-if [ "$1" != tick ] && [ "${2:-}" != locked ];then
- "$bb" flock -x aod.lock sh /data/adb/ecocore-apk/aod.sh "$1" locked || exit $?
- case "$1" in read|resume|on|restore)start;;esac
+if [ "${1:-}" != "--locked" ] && [ "$1" != tick ];then
+ "$bb" flock -x aod.lock sh /data/adb/ecocore-apk/aod.sh --locked "$@" || exit $?
+ case "$1" in read|resume|on|restore|preset)start;;esac
  exit 0
 fi
+[ "$1" = "--locked" ] && shift
 case "$1" in
- tick) apply_period || exit 73;exit 0;;
+ tick|native-tick) apply_period || exit 73;exit 0;;
  read|resume)
   if [ -f aod.enabled ] && [ ! -e disable ];then
    apply_period || exit 73
   fi;;
  on)
   [ ! -e disable ] || exit 62
+  load_conf
+  if [ ! -f aod.conf ];then printf '%s %s %s\n' "$start" "$end" "$mask" >aod.conf || exit 73;fi
   rm -f aod.period
   touch aod.enabled || exit 73
   if ! apply_period;then rm -f aod.enabled;exit 73;fi
   ;;
+ preset)
+  [ ! -e disable ] || exit 62
+  rm -f aod.conf aod.period
+  load_conf
+  printf '%s %s %s\n' "$start" "$end" "$mask" >aod.conf || exit 73
+  touch aod.enabled || exit 73
+  if ! apply_period;then rm -f aod.enabled;exit 73;fi
+  ;;
  off)
-  set_value 1 || exit 73
-  rm -f aod.enabled aod.period || exit 73;;
+  load_conf
+  reconcile 0 || exit 73
+  rm -f aod.enabled aod.period aod.applied || exit 73;;
  pause)
   if [ -f aod.enabled ];then
-   set_value 1 || exit 73
+   load_conf
+   reconcile 0 || exit 73
    rm -f aod.period || exit 73
   fi;;
  restore)
-  current=$(period) || exit 73
-  set_value 1 || exit 73
-  if [ -f aod.enabled ];then
-   echo "$current" >aod.period || exit 73
-  fi;;
+  load_conf
+  restore_all || exit 73
+  cur=$(period) || exit 73
+  echo "$cur" >aod.period || exit 73;;
+ save)
+  nstart=${2:-}; nend=${3:-}; nmask=${4:-}
+  valid_time "$nstart" || exit 66
+  valid_time "$nend" || exit 66
+  [ "$nstart" != "$nend" ] || exit 66
+  case "$nmask" in 1|2|3) ;; *) exit 66;; esac
+  printf '%s %s %s\n' "$nstart" "$nend" "$nmask" >aod.conf.tmp && mv aod.conf.tmp aod.conf || exit 73
+  rm -f aod.period
+  if [ -f aod.enabled ] && [ ! -e disable ];then apply_period || exit 73;fi
+  ;;
  *) exit 66;;
 esac
 enabled=0
 [ ! -f aod.enabled ] || enabled=1
-echo "$enabled $(get_value) $(period)"
+load_conf
+curp=$(period 2>/dev/null) || curp=day
+echo "$enabled $curp $start $end $mask $(get_val aod_display_mode) $(get_val aod_switch)"

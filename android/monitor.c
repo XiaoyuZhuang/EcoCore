@@ -180,10 +180,11 @@ static int display(void){
             if(!exists(APP)||exists("disable")||scan("adaptive.cfg","%63s%d%d%d",id,&rr,&cpu,&gpu)!=4||
                strcmp(id,boot)||!(rr||cpu||gpu))break;
             if(scan("display.cfg","%lf%d%d",&d,&hi,&lo)!=3||!(d>=.05&&d<=300)||
-               (lo!=60&&lo!=90&&lo!=120)||(hi&&hi!=90&&hi!=120)||(hi&&hi<=lo)){
+               (lo!=60&&lo!=90&&lo!=120)||(hi&&hi!=60&&hi!=90&&hi!=120)){
                 hi=0;lo=60;d=.2;
             }
             delay=(ms)(d*1000+.5);
+            if(dirty&&applied)applied=-1;   /* re-pin after a config change */
         }
         int active=screenOn(),off=active==0;
         if(prev!=off||dirty||(off&&t>=check&&drift())){
@@ -196,7 +197,10 @@ static int display(void){
             prev=off;
         }
         dirty=0;
-        if(t>=check)check=t+(off?1500:15000);
+        /* Periodic drift check, only while a rate is actually pinned: with
+           target 0 the vendor's own adaptive behaviour must stay untouched. */
+        int recheck=t>=check;
+        if(recheck)check=t+(off?1500:15000);
         if(!rr||off){
             if(fd>=0){close(fd);fd=-1;}held=0;
         }else if(fd<0){
@@ -205,6 +209,7 @@ static int display(void){
         }
         int idle=fd>=0&&!held&&now()>=released+delay;
         int target=fd<0?0:idle?lo:hi;
+        if(recheck&&target)applied=-1;   /* vendor may have pushed the mode back */
         if(target!=applied){
             if(run("adaptive.sh","native-hz",target)){save("phase","hz-error\n");return 1;}
             applied=target;
@@ -416,6 +421,32 @@ static int freezeLoop(void){
     return failed?76:0;
 }
 
+// Seconds until the next boundary of aod.conf's daily window, or -1 when the
+// file is missing or invalid. Local civil time comes from /system/bin/date.
+static int aodnext(void){
+    FILE *f=fopen("aod.conf","r");
+    if(!f)return -1;
+    char a[16]={0},b[16]={0};int mask=0,n=fscanf(f,"%15s %15s %d",a,b,&mask);
+    fclose(f);
+    int sh=0,sm=0,eh=0,em=0;
+    if(n!=3||mask<1||mask>3||b[0]==0||sscanf(a,"%d:%d",&sh,&sm)!=2||sscanf(b,"%d:%d",&eh,&em)!=2)return -1;
+    if(sh<0||sh>23||sm<0||sm>59||eh<0||eh>23||em<0||em>59)return -1;
+    int s=sh*60+sm,e=eh*60+em;if(s==e)return -1;
+    int h=0,m=0,sec=0;
+    f=popen("/system/bin/date '+%H %M %S'","r");
+    if(!f)return -1;
+    if(fscanf(f,"%d%d%d",&h,&m,&sec)!=3){pclose(f);return -1;}
+    pclose(f);
+    int now=h*3600+m*60+sec,best=86400*2;
+    int cand[2]={s*60,e*60};
+    for(int i=0;i<2;i++){
+        int diff=cand[i]-now;
+        if(diff<=0)diff+=86400;
+        if(diff<best)best=diff;
+    }
+    return best;
+}
+
 // Sample local civil time using Android's timezone rules. The realtime
 // timer expires across suspend but never programs a wakeup alarm.
 static int aod(void){
@@ -423,16 +454,10 @@ static int aod(void){
     if(fd<0)return 1;
     while(!stopped&&exists("aod.enabled")&&!exists("disable")&&exists(APP)){
         int rc=run("aod.sh","native-tick",0);
-        int h,m,s,seconds=20;
-        FILE *f=popen("/system/bin/date '+%H %M %S'","r");
-        if(f){
-            if(!rc&&fscanf(f,"%d%d%d",&h,&m,&s)==3){
-                int wall=h*3600+m*60+s;
-                seconds=(h<9?9:h<23?23:33)*3600-wall;
-                if(seconds>1800)seconds=1800;
-            }
-            pclose(f);
-        }
+        int seconds=rc?-1:aodnext();
+        if(seconds<0)seconds=60;
+        if(seconds<2)seconds=2;
+        if(seconds>1800)seconds=1800;
         struct itimerspec spec={0};spec.it_value.tv_sec=time(NULL)+seconds;
         if(timerfd_settime(fd,TFD_TIMER_ABSTIME|TFD_TIMER_CANCEL_ON_SET,&spec,NULL))return 1;
         struct pollfd p[]={{fd,POLLIN,0},{changes,POLLIN,0}};
@@ -443,6 +468,8 @@ static int aod(void){
             if(p[1].revents){
                 char buf[8192];ssize_t n=read(changes,buf,sizeof(buf));
                 if(n<0&&errno!=EAGAIN)return 1;
+                /* Config or state changed: re-tick and recompute the next boundary. */
+                break;
             }
         }
     }
@@ -452,7 +479,7 @@ static int aod(void){
 int main(int argc,char **argv){
     umask(077);
     if(argc!=2||getuid()!=0||chdir(ROOT)||scan("/proc/sys/kernel/random/boot_id","%63s",boot)!=1)return 1;
-    if(!strcmp(argv[1],"version")){puts("eco-monitor-1140");return 0;}
+    if(!strcmp(argv[1],"version")){puts("eco-monitor-1153");return 0;}
     setenv("PATH","/system/bin:/system/xbin",1);
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,stop);signal(SIGINT,stop);
     timer=timerfd_create(CLOCK_BOOTTIME,TFD_CLOEXEC);

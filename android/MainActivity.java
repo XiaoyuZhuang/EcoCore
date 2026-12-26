@@ -16,7 +16,8 @@ import org.json.*;
 public final class MainActivity extends Activity {
     static final String SITE="https://eco.invalid/", MODULE="/data/adb/modules/AppOpt", OWN="/data/adb/ecocore-apk";
     final ExecutorService worker=Executors.newSingleThreadExecutor();
-    final LruCache<String,byte[]> icons=new LruCache<>(250);
+    final LruCache<String,byte[]> icons=new LruCache<>(512);
+    File iconDir;
     WebView view;
     String root;
     android.widget.FrameLayout frame;
@@ -48,16 +49,34 @@ public final class MainActivity extends Activity {
     String asset(String path)throws IOException{return new String(bytes(getAssets().open(path)),StandardCharsets.UTF_8);}
     byte[] icon(String pkg)throws Exception{
         byte[] data=icons.get(pkg);if(data!=null)return data;
+        long stamp=-1;
+        try{stamp=getPackageManager().getPackageInfo(pkg,0).lastUpdateTime;}catch(Exception ignored){}
+        if(iconDir!=null&&stamp>0){
+            File file=new File(iconDir,pkg+".png");
+            if(file.isFile()&&file.length()>0&&file.lastModified()>=stamp){
+                try{byte[] hit=bytes(new FileInputStream(file));if(hit.length>0){icons.put(pkg,hit);return hit;}}catch(IOException ignored){}
+            }
+        }
         Drawable img=getPackageManager().getApplicationIcon(pkg);
         Bitmap bitmap=Bitmap.createBitmap(120,120,Bitmap.Config.ARGB_8888);
         img.setBounds(0,0,120,120);img.draw(new Canvas(bitmap));
         ByteArrayOutputStream stream=new ByteArrayOutputStream();
         bitmap.compress(Bitmap.CompressFormat.PNG,100,stream);bitmap.recycle();
-        data=stream.toByteArray();icons.put(pkg,data);return data;
+        data=stream.toByteArray();icons.put(pkg,data);
+        if(iconDir!=null&&stamp>0){
+            try{
+                File tmp=new File(iconDir,pkg+".tmp"),file=new File(iconDir,pkg+".png");
+                try(FileOutputStream out=new FileOutputStream(tmp)){out.write(data);}
+                tmp.setLastModified(stamp);
+                if(!tmp.renameTo(file))tmp.delete();
+            }catch(IOException ignored){}
+        }
+        return data;
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         updates=new UpdateCheck(this);
+        iconDir=new File(getCacheDir(),"icons");iconDir.mkdirs();
         view=new WebView(this);
         prefs=getSharedPreferences("display",MODE_PRIVATE);
         frame=new android.widget.FrameLayout(this);
@@ -113,9 +132,10 @@ public final class MainActivity extends Activity {
     }
     String call(String op,String content,String hash)throws Exception{
         boolean powerCache=op.equals("powerCacheRead")||op.equals("powerCacheWrite");
-        if(powerCache||op.equals("cacheRead")||op.equals("cacheWrite")){
-            android.util.AtomicFile file=new android.util.AtomicFile(new File(getCacheDir(),powerCache?"limits-v1.txt":"thread-list-v1.json"));
-            if(op.equals("cacheRead")||op.equals("powerCacheRead")){
+        boolean paneCache=op.equals("paneCacheRead")||op.equals("paneCacheWrite");
+        if(powerCache||paneCache||op.equals("cacheRead")||op.equals("cacheWrite")){
+            android.util.AtomicFile file=new android.util.AtomicFile(new File(getCacheDir(),powerCache?"limits-v1.txt":paneCache?"panes-v1.json":"thread-list-v1.json"));
+            if(op.equals("cacheRead")||op.equals("powerCacheRead")||op.equals("paneCacheRead")){
                 try{return new String(file.readFully(),StandardCharsets.UTF_8);}catch(IOException e){return "";}
             }
             if(content.isEmpty()){file.delete();return "";}
@@ -146,7 +166,7 @@ public final class MainActivity extends Activity {
                 "cat >master.allow <<'ECO_END'\n"+names+"ECO_END\nexport apk\nexec sh master.sh "+content;
             return su(prep,null);
         }
-        if(op.equals("aod")&&content.matches("read|on|off|restore"))return aodCommand(content);
+        if(op.equals("aod")&&content.matches("read|on|off|restore|preset|save ([01][0-9]|2[0-3]):[0-5][0-9] ([01][0-9]|2[0-3]):[0-5][0-9] [1-3]"))return aodCommand(content);
         if(op.equals("sleepMode")&&content.matches("read|set [012] [0-9]{2,4}")){
             String body=asset("doze.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >doze.new <<'ECO_END'\n"+body+"\nECO_END\nmv doze.new doze.sh || exit 73\nexec sh doze.sh "+content,null);
@@ -156,7 +176,7 @@ public final class MainActivity extends Activity {
             String body=asset("super.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >super.new <<'ECO_END'\n"+body+"\nECO_END\nmv super.new super.sh || exit 73\nexec sh super.sh "+content,null);
         }
-        if(op.equals("device")&&content.matches("read|display (0|[1-9][0-9]{0,2})([.][0-9]{1,3})? (0|90|120) (60|90|120)|tune [0-9]{6,7} [0-9]{6,7} [0-9]{3}|locks|(rr|cpu|gpu) [01]|input (0|[1-9][0-9]{0,5}|reset)")){
+        if(op.equals("device")&&content.matches("read|display (0|[1-9][0-9]{0,2})([.][0-9]{1,3})? (0|60|90|120) (60|90|120)|tune [0-9]{6,7} [0-9]{6,7} [0-9]{3}|locks|(rr|cpu|gpu) [01]|input (0|[1-9][0-9]{0,5}|reset)")){
             String body=asset("adaptive.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >adaptive.new <<'ECO_END'\n"+body+"\nECO_END\nmv adaptive.new adaptive.sh || exit 73\nexec sh adaptive.sh "+content,null);
         }

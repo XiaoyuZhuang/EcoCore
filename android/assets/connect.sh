@@ -34,20 +34,29 @@ if [ ! -e .engine22 ];then
  done
  touch .engine22
 fi
-if [ ! -x eco-monitor ] || [ ! -e .native1140 ];then
+if [ ! -x eco-monitor ] || [ ! -e .native1153 ];then
  for f in eco-monitor adaptive.sh super.sh aod.sh;do
-  "$B" unzip -p "$apk" "assets/$f" >"$f.1140" && [ -s "$f.1140" ] || exit 65
+  "$B" unzip -p "$apk" "assets/$f" >"$f.1153" && [ -s "$f.1153" ] || exit 65
  done
- chmod 700 eco-monitor.1140
- [ "$(./eco-monitor.1140 version)" = eco-monitor-1140 ] || exit 65
- for f in eco-monitor adaptive.sh super.sh aod.sh;do mv "$f.1140" "$f";done
+ chmod 700 eco-monitor.1153
+ [ "$(./eco-monitor.1153 version)" = eco-monitor-1153 ] || exit 65
+ # Retire the previous AOD monitor so the new binary owns aod.native.lock.
+ for old in $(ps -A -o PID,ARGS | awk '$2=="eco-monitor" && $3=="aod" {print $1}');do
+  if [ "$(readlink /proc/$old/exe 2>/dev/null)" = "$R/eco-monitor" ];then kill -TERM "$old" 2>/dev/null || :;fi
+ done
+ # Retire the old display monitor; the worker restarts it with display.cfg below.
+ for old in $(ps -A -o PID,ARGS | awk '$2 ~ /(^|\/)eco-monitor$/ && $3=="display" {print $1}');do
+  if [ "$(readlink /proc/$old/exe 2>/dev/null)" = "$R/eco-monitor" ];then kill -TERM "$old" 2>/dev/null || :;fi
+ done
+ for f in eco-monitor adaptive.sh super.sh aod.sh;do mv "$f.1153" "$f";done
  # Retire only the legacy AOD worker in this installation.
  for old in $(ps -A -o PID,ARGS | awk '$2=="sh" && $3=="/data/adb/ecocore-apk/aod.sh" && $4=="worker" && NF==4 {print $1}');do
   if [ "$(readlink /proc/$old/cwd)" = "$R" ] && [ "$(tr '\000' ' ' </proc/$old/cmdline)" = "sh /data/adb/ecocore-apk/aod.sh worker " ];then
    kill -TERM "$old" 2>/dev/null || :
   fi
  done
- touch .native1140
+ touch .native1153
+ rm -f display.native
 fi
 if [ ! -e .control1140 ];then
  "$B" unzip -p "$apk" assets/super.sh >super.update && [ -s super.update ] &&

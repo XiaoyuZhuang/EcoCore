@@ -144,5 +144,11 @@ async function power(cmd,auto=false){
  }
 }
 """+h[end:]
+    assert h.count("a.n.localeCompare(b.n,'zh-CN')")==1
+    h=h.replace("a.n.localeCompare(b.n,'zh-CN')","compareName(a.n,b.n)")
+    assert h.count('let cached=null;')==1
+    h=h.replace('let cached=null;',"const compareName=new Intl.Collator('zh-CN').compare;\nlet cached=null;")
+    assert h.count("const current=await request('read');")==1
+    h=h.replace("const current=await request('read');","const current=/^[a-f0-9]{64}/.test(data)?data:await request('read');")
     pos=h.rindex('load();')
     return h[:pos]+'load(true);'+h[pos+7:]

@@ -60,6 +60,16 @@ from startup_ui import startup
 h=startup(h)
 from thread_ui import thread_ui
 h=thread_ui(h)
+from tabs import tabs
+h=tabs(h)
+from hz21 import hz21
+h=hz21(h)
+from pane22 import pane22
+h=pane22(h)
+from instant23 import instant23
+h=instant23(h)
+from aod24 import aod24
+h=aod24(h)
 Path('assets/home.html').write_text(h,encoding='utf8',newline='\n')
 Path('check.js').write_text(h.split('<script>')[1].split('</script>')[0],encoding='utf8')
 
