@@ -2,9 +2,17 @@
 
 EcoCore 是为 **荣耀 WIN** 开发的 Android 调度与省电工具，由 **xyzhuang** 维护。
 
-**[下载 v1.14.4 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.14.4/EcoCore-1.14.4.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
+**[下载 v1.14.9 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.14.9/EcoCore-1.14.9.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
 
-APK 已内置调度引擎，无需另装模块。已安装本仓库发布的 v1.10.0 的用户可以直接覆盖安装。
+下载 **EcoCore-1.14.9.apk**。APK 已内置调度引擎，首次使用需要在 KernelSU 中授予 Root 权限。原签名版本可以直接覆盖安装，保留已有配置，无需重启手机。
+
+## v1.14.9 · 限频冲突识别与 Root 刷新
+
+- 关闭若晴总开关后，返回 EcoCore 的「限频」页并点刷新。若晴进程仍在时，EcoCore 会核对进程 ID、总开关、调度模式和两个 CPU 簇的设置。确认若晴已交还调度权后，按已有配置恢复监听。
+- 若晴仍开启、状态无法核实或恢复尚未完成时，页面分别提示原因并暂停整机限频写入。修复了状态文件暂时不可读时误报“驱动读数不完整”的问题。
+- 首次打开时未授权 Root，可在 KernelSU 中授权后返回点刷新。设置页版本号随安装包版本更新。
+
+**关于「停止若晴并恢复」**　正常关闭若晴后通常只需刷新。这个按钮会在确认后调用若晴自带的恢复流程，停止若晴的全部功能。仅支持文件校验匹配的若晴 v12.1，若晴模块仍启用或文件不匹配时会拒绝执行并提示原因。请避免两个工具同时控制整机限频。
 
 ## v1.14.4
 

@@ -157,6 +157,16 @@ public final class MainActivity extends Activity {
             return result;
         }
         if(root==null)throw new Failure(60);
+        if(op.equals("stopRuoqing")){
+            String cleanup="D=/data/user_de/0/com.ruoqing.freqcap/files/root\n"+
+                "M=/data/adb/modules/elite_freq_cap\n"+
+                "if [ -d \"$M\" ] && [ ! -e \"$M/disable\" ] && [ ! -e \"$M/remove\" ];then exit 82;fi\n"+
+                "[ ! -L \"$D/cleanup.sh\" ] && [ ! -L \"$D/elite-freq\" ] || exit 83\n"+
+                "set -- $(sha256sum \"$D/cleanup.sh\"); [ \"$1\" = 283b03150855abd7daf91cdd28f784d0b8d9aa12da0c63d9d93a9d6614ffb94e ] || exit 83\n"+
+                "set -- $(sha256sum \"$D/elite-freq\"); [ \"$1\" = bc44aec444a4944f5512257d6d1b096508f9a760a31e15057929252679a1ea5d ] || exit 83\n"+
+                "sh \"$D/cleanup.sh\" force \"$D\" /data/user_de/0/com.ruoqing.freqcap/files/runtime || exit 84";
+            return su("exec /data/adb/ksu/bin/busybox nsenter -t 1 -m -- /system/bin/sh -c "+quote(cleanup),null);
+        }
         if(op.equals("master")&&content.matches("on|off")){
             StringBuilder names=new StringBuilder();
             for(String k:prefs.getAll().keySet())if(k.matches("ecoAllow\\.[A-Za-z0-9_.]+")&&prefs.getBoolean(k,false))names.append(k.substring(9)).append("\n");

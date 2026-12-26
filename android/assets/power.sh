@@ -17,8 +17,35 @@ umask 077
 mkdir -p "$state"
 cd "$state"
 boot=$(cat /proc/sys/kernel/random/boot_id)
+# Shared by power.sh and guard.sh. The app mount namespace hides other apps' data.
+ruoqing_conflict(){
+ local p exe master statepid stamp mode big prime key value state
+ rqReason=2
+ for p in $(pidof elite-freq 2>/dev/null || :);do
+  exe=$(readlink "/proc/$p/exe" 2>/dev/null || :)
+  [ "$exe" = /data/user_de/0/com.ruoqing.freqcap/files/root/elite-freq ] || return 0
+  state=/proc/1/root/data/user_de/0/com.ruoqing.freqcap/files/runtime/state
+  [ -r "$state" ] || state=/data/user_de/0/com.ruoqing.freqcap/files/runtime/state
+  master=;statepid=;stamp=;mode=;big=;prime=
+  while IFS='=' read -r key value;do
+   case "$key" in
+    master)master=$value;;pid)statepid=$value;;ts)stamp=$value;;
+    effective_mode)mode=$value;;bigset)big=$value;;primeset)prime=$value;;
+   esac
+  done 2>/dev/null <"$state" || return 0
+  case "$stamp" in ''|*[!0-9]*)return 0;;esac
+  [ "$statepid" = "$p" ] && [ "$stamp" -gt 0 ] || return 0
+  if [ "$master" = 1 ];then rqReason=1;return 0;fi
+  [ "$master" = 0 ] || return 0
+  # v12.1 leaves pending=1 and a static timestamp even after relinquishing both policies.
+  if [ "$mode:$big:$prime" != system:0:0 ];then rqReason=3;return 0;fi
+ done
+ rqReason=0
+ return 1
+}
+
 running=0
-if pidof elite-freq >/dev/null 2>&1;then running=1;fi
+if ruoqing_conflict;then running=1;fi
 oldA=$(cat "$a/cpuinfo_max_freq");oldB=$(cat "$b/cpuinfo_max_freq")
 oldG=$(cat "$G");oldL=$(cat "$L");oldD=$(cat "$D")
 x=0;y=0;z=0;low=0
@@ -88,6 +115,13 @@ pressureStart(){
 if [ "$1" = resume ];then
  pressureStart || exit 81
  exit 0
+fi
+if [ "$1" = read ] && [ "$running" = 1 ];then
+ pressureStop || exit 81
+fi
+if [ "$1" = read ] && [ "$x" -gt 0 ] && [ "$running" = 0 ] && [ ! -e /data/adb/ecocore-apk/disable ];then
+ if ! guardAlive;then guardStart || :;fi
+ if ! pressureAlive;then pressureStart || :;fi
 fi
 
 if [ "$1" != read ];then
@@ -163,7 +197,7 @@ if [ "$1" != read ];then
 fi
 active=0
 if guardAlive;then active=1;fi
-echo "$x $y $z $low $running $active"
+echo "$x $y $z $low $running $active $rqReason"
 echo "$(cat "$A") $(cat "$B") $(cat "$g/max_clock_mhz") $(cat "$g/min_clock_mhz") $(cat "$D") $(cat "$G")"
 echo "$af"
 echo "$bf"

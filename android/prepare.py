@@ -70,6 +70,8 @@ from instant23 import instant23
 h=instant23(h)
 from aod24 import aod24
 h=aod24(h)
+from conflict_ui import conflict_ui
+h=conflict_ui(h)
 Path('assets/home.html').write_text(h,encoding='utf8',newline='\n')
 Path('check.js').write_text(h.split('<script>')[1].split('</script>')[0],encoding='utf8')
 
