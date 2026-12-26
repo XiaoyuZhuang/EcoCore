@@ -15,6 +15,10 @@ if [ -d "$M" ] && [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ];then exit 62;fi
 if running "$M";then exit 62;fi
 if [ -n "$(pidof AppOpt 2>/dev/null)" ] && ! running "$R"; then exit 62;fi
 umask 077
+fresh=0
+if [ ! -e "$R" ] && [ ! -e /data/adb/ecocore-power-v1/applied ] && [ ! -e "$M/exceptions.conf" ] && [ "$(getprop ro.product.model)" = AAP-AN00 ] && [ "$(getprop ro.soc.model)" = SM8850 ];then
+ if mkdir "$R";then fresh=1;fi
+fi
 mkdir -p "$R"
 cd "$R"
 if [ ! -e .engine22 ];then
@@ -30,6 +34,25 @@ if [ ! -e .engine22 ];then
  done
  touch .engine22
 fi
+if [ ! -x eco-monitor ] || [ ! -e .native1140 ];then
+ for f in eco-monitor adaptive.sh super.sh aod.sh;do
+  "$B" unzip -p "$apk" "assets/$f" >"$f.1140" && [ -s "$f.1140" ] || exit 65
+ done
+ chmod 700 eco-monitor.1140
+ [ "$(./eco-monitor.1140 version)" = eco-monitor-1140 ] || exit 65
+ for f in eco-monitor adaptive.sh super.sh aod.sh;do mv "$f.1140" "$f";done
+ # Retire only the legacy AOD worker in this installation.
+ for old in $(ps -A -o PID,ARGS | awk '$2=="sh" && $3=="/data/adb/ecocore-apk/aod.sh" && $4=="worker" && NF==4 {print $1}');do
+  if [ "$(readlink /proc/$old/cwd)" = "$R" ] && [ "$(tr '\000' ' ' </proc/$old/cmdline)" = "sh /data/adb/ecocore-apk/aod.sh worker " ];then
+   kill -TERM "$old" 2>/dev/null || :
+  fi
+ done
+ touch .native1140
+fi
+if [ ! -e .control1140 ];then
+ "$B" unzip -p "$apk" assets/super.sh >super.update && [ -s super.update ] &&
+  mv super.update super.sh && touch .control1140 || exit 65
+fi
 if [ -f disable ];then
  if [ -e paused/done ];then echo off;else echo incomplete;fi
  exit 0
@@ -37,3 +60,17 @@ fi
 if ! running "$R";then sh service.sh >/dev/null 2>&1;fi
 running "$R" || exit 64
 echo standalone
+if [ "$fresh" = 0 ] && [ -s adaptive.cfg ] && [ ! -s display.native ];then
+ sh adaptive.sh migrate >/dev/null 2>&1 || echo '动态调度未恢复，请检查动态页'
+fi
+if [ "$fresh" = 0 ] && [ -s super.cfg ] && [ -f super.method ] && [ "$(cat super.method)" = 1 ];then
+ if ! ( sh super.sh resume ) 2>/dev/null;then
+  echo '后台策略未恢复，请在后台页重试'
+ fi
+fi
+if [ "$fresh" = 1 ];then
+ export apk
+ if ! ( "$B" unzip -p "$apk" assets/first-run.sh >first-run.sh && [ -s first-run.sh ] && sh first-run.sh ) 2>/dev/null;then
+  echo '首次设置中断，请核对各页参数'
+ fi
+fi

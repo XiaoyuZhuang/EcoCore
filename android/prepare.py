@@ -52,6 +52,12 @@ from aod20 import aod20
 h=aod20(h)
 from pressure_ui import pressure_ui
 h=pressure_ui(h)
+from rounded import rounded
+h=rounded(h)
+from duration_ui import durations
+h=durations(h)
+from startup_ui import startup
+h=startup(h)
 Path('assets/home.html').write_text(h,encoding='utf8',newline='\n')
 Path('check.js').write_text(h.split('<script>')[1].split('</script>')[0],encoding='utf8')
 

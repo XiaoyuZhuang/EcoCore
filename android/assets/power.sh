@@ -56,7 +56,7 @@ ECO_GUARD_END
  fi
  wake
 }
-pmode=0;pmin=998400;pwait=500;plearn=1
+pmode=0;pmin=883200;pwait=500;plearn=1
 if [ -s pressure.cfg ];then
  read -r stamp m f d h <pressure.cfg
  if [ "$stamp" = "$boot" ];then pmode=$m;pmin=$f;pwait=$d;plearn=$h;fi
@@ -99,7 +99,8 @@ if [ "$1" != read ];then
   if [ "$#" = 9 ];then
    pmode=$6;pmin=$7;pwait=$8;plearn=$9
    case "$pmode" in 0|1|2|3) ;;*)exit 72;;esac
-   case "$pwait" in 200|500|1000|2000) ;;*)exit 72;;esac
+   case "$pwait" in ''|0*|*[!0-9]*)exit 72;;esac
+   [ "$pwait" -ge 200 ] && [ "$pwait" -le 60000 ] || exit 72
    case "$plearn" in 0|1) ;;*)exit 72;;esac
    within "$af" "$pmin" && [ "$pmin" -ge 883200 ] && [ "$pmin" -le "$2" ] || exit 72
   fi

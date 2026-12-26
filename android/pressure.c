@@ -75,7 +75,7 @@ static int64_t ms(void){
 int main(int argc,char **argv){
     if(argc!=6||chdir("/data/adb/ecocore-power-v1"))return 1;
     int max=atoi(argv[1]),mode=atoi(argv[2]),floor=atoi(argv[3]),delay=atoi(argv[4]),adapt=atoi(argv[5]);
-    if(mode<1||mode>3||floor<883200||floor>max||delay<200||delay>2000)return 2;
+    if(mode<1||mode>3||floor<883200||floor>max||delay<200||delay>60000)return 2;
     int lock=open("pressure.lock",O_CREAT|O_RDWR,0600);
     if(lock<0||flock(lock,LOCK_EX|LOCK_NB))return 3;
     char s[1024];
@@ -137,7 +137,9 @@ int main(int argc,char **argv){
             prctl(PR_SET_NAME,s);
             shown=smoothed;shownMargin=margin;
         }
-        usleep(200000);
+        // Keep the 200 ms load sampler; recheck close to the requested deadline.
+        int64_t remaining=since?since+delay-ms():200;
+        usleep((remaining>0&&remaining<200?remaining:200)*1000);
     }
     if(last&&access(OWN "low.a",F_OK)&&number(CPU "scaling_max_freq")==last)ceiling(max);
     unlink("pressure.pid");

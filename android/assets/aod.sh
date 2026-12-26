@@ -31,14 +31,11 @@ apply_period(){
 }
 start(){
  [ -f aod.enabled ] && [ ! -e disable ] || return 0
- nohup "$bb" setsid "$bb" flock -n aod.worker.lock sh /data/adb/ecocore-apk/aod.sh worker </dev/null >/dev/null 2>&1 &
+ nohup "$bb" setsid "$bb" flock -n aod.native.lock "$PWD/eco-monitor" aod </dev/null >/dev/null 2>&1 &
 }
-if [ "$1" = worker ];then
- while [ -f aod.enabled ] && [ ! -e disable ] && [ -d /data/user/0/io.github.xyzhuang.ecocore ];do
-  "$bb" flock -x aod.lock sh /data/adb/ecocore-apk/aod.sh tick
-  sleep 20
- done
- exit 0
+if [ "$1" = native-tick ];then
+ "$bb" flock -x aod.lock sh /data/adb/ecocore-apk/aod.sh tick
+ exit $?
 fi
 if [ "$1" != tick ] && [ "${2:-}" != locked ];then
  "$bb" flock -x aod.lock sh /data/adb/ecocore-apk/aod.sh "$1" locked || exit $?

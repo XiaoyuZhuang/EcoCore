@@ -123,6 +123,7 @@ if [ "$(cat paused/boot)" = "$boot" ];then
   sh masterpower.sh apply "$x" "$y" "$z" "$l" >/dev/null || fail=1
  fi
  if [ -s paused/input ];then sh adaptive.sh input "$(cat paused/input)" >/dev/null || fail=1;fi
+ rm -f disable
  if [ -s paused/adaptive.cfg ];then cp paused/adaptive.cfg adaptive.cfg;sh adaptive.sh read >/dev/null || fail=1;fi
  if read -r id flag period span <paused/super.cfg && [ "$id" = "$boot" ] && [ "$flag" != 0 ];then
   sh super.sh set "$flag" "$period" "$span" >/dev/null || fail=1

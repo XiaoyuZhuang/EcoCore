@@ -36,8 +36,18 @@ switchhz(){
  echo "$prior $target" >low.tmp && mv low.tmp low.hz || return 1
  puthz "$target"
 }
+# Split a decimal number of seconds without external commands in the worker.
+parseDelay(){
+ local whole=${1%%.*} frac=
+ case "$1" in *.*)frac=${1#*.};;esac
+ case "$whole" in ''|*[!0-9]*|????*)return 1;;esac
+ case "$frac" in *[!0-9]*|????*)return 1;;esac
+ frac=${frac}000
+ delayMs=$((10#$whole*1000+10#${frac:0:3}))
+ [ "$delayMs" -ge 50 ] && [ "$delayMs" -le 300000 ]
+}
 display(){
- case "$1" in 0.2|0.5|1|2|3|5|8|10|15|30) ;;*)return 1;;esac
+ parseDelay "$1" || return 1
  case "$2/$3" in 0/60|0/90|0/120|90/60|120/60|120/90) ;;*)return 1;;esac
  delay=$1;high=$2;lowHz=$3
 }
@@ -98,7 +108,7 @@ caps(){
  fi
 }
 values(){
- case "$1" in 0.2|0.5|1|2|3|5|8|10|15|30) ;;*)return 1;;esac
+ parseDelay "$1" || return 1
  case "$2" in 883200|998400|1113600|1228800|1324800|1440000|1555200|1670400|1785600|1900800|1996800|2112000|2227200) ;;*)return 1;;esac
  case "$3" in 1017600|1132800|1267200|1382400|1497600|1632000|1747200|1862400|1977600|2112000|2227200|2438400) ;;*)return 1;;esac
  case "$4" in 342)slot=13;;382)slot=12;;422)slot=11;;461)slot=10;;500)slot=9;;539)slot=8;;578)slot=7;;646)slot=6;;726)slot=5;;*)return 1;;esac
@@ -159,13 +169,29 @@ cleanup(){
  stopinput
  restorehz
  caps 0 0
- rm -f adaptive.pid worker18
+ rm -f adaptive.pid worker18 worker122
 }
+case "$1" in
+ native-caps) config;resilient_caps "$((cpu*$2))" "$((gpu*$2))";exit $?;;
+ native-hz) case "$2" in 0|60|90|120) switchhz "$2";exit $?;;*)exit 72;;esac;;
+esac
 if [ "$1" = worker ];then
  echo $$ >adaptive.pid
 echo $$ >worker18
+echo $$ >worker122
  trap cleanup EXIT
  trap 'exit 0' TERM INT
+ if [ -x ./eco-monitor ];then
+  "$PWD/eco-monitor" display &
+  monitor=$!
+  trap 'kill -TERM "$monitor" 2>/dev/null;wait "$monitor";exit 0' TERM INT
+  wait "$monitor";rc=$?
+  trap 'exit 0' TERM INT
+  rm -f display.native
+  [ "$rc" != 0 ] || exit 0
+  echo display >monitor.fallback
+  restorehz || exit 73
+ fi
  idle=0;held=0;elapsed=0;appliedHz=
  touchdev || event=
  while [ -d /data/user/0/io.github.xyzhuang.ecocore ];do
@@ -201,7 +227,12 @@ echo $$ >worker18
   prev=$state;prevHz=$target
   waitsec=2
   if [ "$idle$held" = 00 ];then
-   case "$delay" in 0.2|0.5)waitsec=$delay;;*)if [ "$((delay-elapsed))" -le 1 ];then waitsec=1;fi;;esac
+   waitMs=$((delayMs-elapsed))
+   if [ "$waitMs" -ge 2000 ];then waitMs=2000
+   else
+    frac=00$((waitMs%1000))
+    waitsec="$((waitMs/1000)).${frac: -3}"
+   fi
   fi
   if read -t "$waitsec" -r action <&7;then
    idle=0;elapsed=0
@@ -209,10 +240,8 @@ echo $$ >worker18
   elif [ "$held" = 1 ];then
    held=0
   elif [ "$idle" = 0 ];then
-   case "$delay" in 0.2|0.5)idle=1;;*)
-    elapsed=$((elapsed+waitsec))
-    if [ "$elapsed" -ge "$delay" ];then idle=1;fi;;
-   esac
+   elapsed=$((elapsed+waitMs))
+   if [ "$elapsed" -ge "$delayMs" ];then idle=1;fi
   fi
  done
  exit 0
@@ -225,7 +254,7 @@ alive(){
  [ -s adaptive.pid ] && read -r pid <adaptive.pid && [ -r "/proc/$pid/cmdline" ] && ps -p "$pid" -o ARGS 2>/dev/null |grep -Fq '/data/adb/ecocore-apk/adaptive.sh worker'
 }
 config
-if alive && [ ! -s worker18 ];then
+if alive && { { [ "$1" = migrate ] && [ ! -s display.native ]; } || [ ! -s worker18 ] || { [ "$1" = display ] && [ ! -s worker122 ]; }; };then
  kill -TERM "$pid" || exit 73
  n=0
  while alive && [ "$n" -lt 55 ];do sleep .15;n=$((n+1));done
@@ -233,6 +262,7 @@ if alive && [ ! -s worker18 ];then
  sleep .2
 fi
 case "$1" in
+ migrate) :;;
  display)
  display "$2" "$3" "$4" || exit 79
  checkpanel || exit 74
@@ -326,10 +356,10 @@ if alive;then read -r mode <phase || mode=starting;fi
 deep=0
 if [ -e owns.sleep ] && [ "$(settings get global device_idle_constants)" = "$fast" ];then deep=1;fi
 ms=$(cat "$I") || ms=NA
-owned=0
+owned=0;inputMax=$ms
 if [ -s input.orig ];then
  read -r stamp orig last <input.orig
- if [ "$stamp" = "$boot" ] && [ "$last" = "$ms" ];then owned=1;fi
+ if [ "$stamp" = "$boot" ] && [ "$last" = "$ms" ];then owned=1;inputMax=$orig;fi
 fi
-echo "$rr $cpu $gpu $deep $ms $owned $mode $(gethz) $(cat "$G") $delay $cap0 $cap6 $idleMHz $high $lowHz"
+echo "$rr $cpu $gpu $deep $ms $owned $mode $(gethz) $(cat "$G") $delay $cap0 $cap6 $idleMHz $high $lowHz $inputMax"
 

@@ -6,33 +6,54 @@ bb=/data/adb/ksu/bin/busybox
 chain=ECOCORE_150
 boot=$(cat /proc/sys/kernel/random/boot_id)
 alive(){
- [ -s super.pid ] && read -r pid <super.pid && [ -r "/proc/$pid/cmdline" ] && ps -p "$pid" -o ARGS 2>/dev/null | grep -Fq '/data/adb/ecocore-apk/super.sh run'
+ [ -s super.pid ] && read -r pid <super.pid || return 1
+ case "$pid" in ''|*[!0-9]*)return 1;;esac
+ [ -r "/proc/$pid/cmdline" ] || return 1
+ if [ "$(readlink "/proc/$pid/exe")" = "$PWD/eco-monitor" ];then
+  read -r comm <"/proc/$pid/comm" && [ "$comm" = eco-freeze ]
+ else
+  ps -p "$pid" -o ARGS 2>/dev/null | grep -Fq '/data/adb/ecocore-apk/super.sh run'
+ fi
 }
 identity(){
  awk '{sub(/^.*\) /,"");print $20}' "/proc/$1/stat" 2>/dev/null
 }
+# Android may leave a pid_* directory behind after PID reuse. Never
+# operate on that directory's new occupant or on an isolated process.
+sameProcess(){
+ [ -n "$3" ] && [ "$(identity "$2")" = "$3" ] &&
+ [ "$(awk '/^Uid:/{print $2;exit}' "/proc/$2/status" 2>/dev/null)" = "$1" ]
+}
+reason(){
+ echo "$(date +%s) $1" >super.last-error
+}
 thaw(){
  [ -s super.frozen ] || return 0
- local failed=0 uid pid stamp attempt
+ local failed=0 uid pid stamp attempt state
  : >super.remaining
  while read -r uid pid stamp;do
   if [ -n "$1" ] && [ "$uid" != "$1" ];then
    echo "$uid $pid $stamp" >>super.remaining;continue
   fi
-  [ "$(identity "$pid")" = "$stamp" ] || continue
-  cmd activity unfreeze "$pid" </dev/null 2>&1 |cat >/dev/null
+  sameProcess "$uid" "$pid" "$stamp" || continue
+  # A terminated task and a task already released by Android need no
+  # further action. Never insist on keeping the process unfrozen.
   attempt=0
-  while [ "$(identity "$pid")" = "$stamp" ] &&
-        [ "$(cmd activity isfrozen "$pid" </dev/null 2>&1)" != false ] &&
-        [ "$attempt" -lt 8 ];do
+  while sameProcess "$uid" "$pid" "$stamp";do
+   state=$(cmd activity isfrozen "$pid" </dev/null 2>&1)
+   case "$state" in
+    false|*"could not find process"*) break;;
+   esac
+   if [ "$attempt" -ge 3 ];then
+    echo "$uid $pid $stamp" >>super.remaining
+    failed=1;reason thaw;break
+   fi
+   if [ "$state" = true ] && sameProcess "$uid" "$pid" "$stamp";then
+    cmd activity unfreeze "$pid" </dev/null 2>&1 |cat >/dev/null || :
+   fi
    sleep .1
    attempt=$((attempt+1))
   done
-  if [ "$(identity "$pid")" = "$stamp" ] &&
-     [ "$(cmd activity isfrozen "$pid" </dev/null 2>&1)" != false ];then
-   echo "$uid $pid $stamp" >>super.remaining
-   failed=1
-  fi
  done <super.frozen
  mv super.remaining super.frozen && [ "$failed" = 0 ]
 }
@@ -65,39 +86,29 @@ freezeCached(){
    pid=${path##*/pid_}
    [ -d "$path" ] || continue
    stamp=$(identity "$pid")
-   [ -n "$stamp" ] || continue
+   sameProcess "$uid" "$pid" "$stamp" || continue
+   read -r frozen <"$path/cgroup.freeze" 2>/dev/null || continue
+   [ "$frozen" = 0 ] || continue
    [ "$(cmd activity isfrozen "$pid" </dev/null 2>&1)" = false ] || continue
    cached "$(cmd activity get-uid-state "$uid" </dev/null 2>&1)" || break
+   sameProcess "$uid" "$pid" "$stamp" || continue
    if ! grep -Fxq "$uid $pid $stamp" super.frozen 2>/dev/null;then
     echo "$uid $pid $stamp" >>super.frozen || return 1
    fi
+   # Never use --sticky. The system can thaw a foreground process.
    cmd activity freeze "$pid" </dev/null 2>&1 |cat >/dev/null
+   if [ "$(cmd activity isfrozen "$pid" </dev/null 2>&1)" = false ];then
+    # Do not later thaw a process that we failed to freeze.
+    grep -Fvx "$uid $pid $stamp" super.frozen >super.remaining
+    mv super.remaining super.frozen || return 1
+    continue
+   fi
+   if ! cached "$(cmd activity get-uid-state "$uid" </dev/null 2>&1)";then
+    thaw "$uid" || return 1
+    break
+   fi
   done
  done
-}
-freezeStatus(){
- local count=0
- if [ -s super.frozen ];then
-  while read -r uid pid stamp;do
-   [ "$(identity "$pid")" = "$stamp" ] || continue
-   if [ "$(cmd activity isfrozen "$pid" </dev/null 2>&1)" = true ];then count=$((count+1));fi
-  done <super.frozen
- fi
- echo "$phase $end $count" >super.status
-}
-reconcileFrozen(){
- local ownedUid cachedUids
- eligible && mediaExemptions && snapshot || return 1
- if [ -s super.frozen ];then
-  awk '{print $1}' super.frozen |sort -u >super.frozen-uids
-  while read -r ownedUid;do
-   case "$candidates" in *" $ownedUid "*) ;;*)thaw "$ownedUid" || return 1;continue;;esac
-   case "$media" in *" $ownedUid "*)thaw "$ownedUid" || return 1;continue;;esac
-   if ! cached "$(cmd activity get-uid-state "$ownedUid" </dev/null 2>&1)";then thaw "$ownedUid" || return 1;fi
-  done <super.frozen-uids
- fi
- cachedUids=$(awk '$2~/^(CAC|CACC|CRE|CEM)$/&&!seen[$1]++{print $1}' super.states)
- freezeCached "$cachedUids" && freezeStatus
 }
 clearRules(){
  thaw "" || return 1
@@ -111,6 +122,13 @@ clearRules(){
  done
  rm -f super.owned
 }
+# Legacy values are minutes. Non-whole minutes use an explicit seconds suffix.
+periodValue(){
+ local digits=${1%s}
+ case "$digits" in ''|0*|*[!0-9]*|??????*)return 1;;esac
+ case "$1" in *s)cycleSeconds=$digits;;*)cycleSeconds=$((digits*60));;esac
+ [ "$cycleSeconds" -ge 10 ] && [ "$cycleSeconds" -le 86400 ]
+}
 config(){
  method=0
  if [ -f super.method ];then read -r method <super.method;fi
@@ -119,14 +137,17 @@ config(){
   read -r tag flag period span <super.cfg
   if [ "$tag" != "$boot" ];then flag=0;fi
  fi
+ periodValue "$period" || flag=0
 }
 upt(){ read -r t rest </proc/uptime;now=${t%%.*}; }
 eligible(){
- cmd deviceidle whitelist </dev/null 2>&1 | cat >super.allow || return 1
- grep -q '^system,' super.allow && grep -q '^user,' super.allow || return 1
- cmd package list packages -3 -U --user 0 2>&1 | cat >super.apps || return 1
- cmd package list packages -s -U --user 0 2>&1 | cat >super.os || return 1
- [ -s super.os ] && [ -s super.apps ] || return 1
+ # Keep Binder output on a pipe, checking both the command and the reader.
+ (set -o pipefail; cmd deviceidle whitelist </dev/null 2>&1 | cat >super.allow) || return 1
+ # An empty user whitelist is valid. Check the command and output format.
+ grep -q '^system,' super.allow || return 1
+ (set -o pipefail; cmd package list packages -3 -U --user 0 </dev/null 2>&1 | cat >super.apps) || return 1
+ (set -o pipefail; cmd package list packages -s -U --user 0 </dev/null 2>&1 | cat >super.os) || return 1
+ grep -q '^package:.* uid:' super.os && grep -q '^package:.* uid:' super.apps || return 1
  awk -F'[, :]' 'FILENAME=="super.allow"{skip[$3]=1;next}
  FILENAME=="super.os"{skip[$4]=1;next}
  $2=="io.github.xyzhuang.ecocore"{skip[$4]=1}
@@ -154,12 +175,9 @@ snapshot(){
  [ -s super.states ]
 }
 hold(){
- if [ "$method" = 1 ];then
-  reconcileFrozen || return 1
-  upt;reconcileAt=$((now+5))
-  return 0
- fi
- eligible && mediaExemptions && snapshot || return 1
+ eligible || { reason packages;return 1; }
+ mediaExemptions || { reason media;return 1; }
+ snapshot || { reason snapshot;return 1; }
  blocked=
  while read -r uid st;do
   case "$media" in *" $uid "*)continue;;esac
@@ -176,33 +194,54 @@ hold(){
 finish(){
  if [ -n "$watch" ];then echo q >&5;fi
  clearRules || echo 'error 0 0' >super.status
- rm -f super.v191 super.audio super.location super.media super.frozen-uids super.pid super.events super.control super.apps super.allow super.os super.uids super.states super.rules
+ rm -f super.shell14 super.watcher super.v122 super.v121 super.v191 super.audio super.location super.media super.frozen-uids super.pid super.events super.control super.apps super.allow super.os super.uids super.states super.rules
 }
+case "$1" in
+ native-index)
+  eligible && snapshot || exit 76
+  exit 0;;
+ native-freeze)
+  config
+  [ "$method" = 1 ] && [ "$flag" != 0 ] && [ ! -e disable ] || exit 0
+  end=$2
+  candidates=" $(tr '\n' ' ' <super.uids)"
+  # The native pass already checked audio, location and the live whitelist.
+  media=" "
+  freezeCached "$(cat super.pending)" || exit 76
+  exit 0;;
+ native-thaw)
+  if [ "$2" = 0 ];then thaw "";else thaw "$2";fi
+  exit $?;;
+esac
 if [ "$1" = run ];then
  trap finish EXIT
  trap 'exit 0' TERM INT
  echo $$ >super.pid
- touch super.v191
+ touch super.v191 super.v121 super.v122 super.shell14
  clearRules || exit 76
  rm -f super.control super.events
  "$bb" mkfifo super.control super.events || exit 76
  exec 5<>super.control 6<>super.events
- (read -r quit <&5;echo q) | cmd activity watch-uids 2>&1 | "$bb" cat >&6 &
+ (read -r quit <&5;echo q) | "$bb" sh -c 'echo $$ >super.watcher;exec cmd activity watch-uids' 2>&1 | "$bb" cat >&6 &
  watch=$!
- read -t 4 -r first <&6 || exit 76
- case "$first" in *"Watching uid states"*) ;;*)exit 76;;esac
+ read -t 4 -r first <&6 || { reason watch-start;exit 76; }
+ case "$first" in *"Watching uid states"*) ;;*)reason watch-start;exit 76;;esac
+ read -r watcher <super.watcher || { reason watch-start;exit 76; }
  phase=start;last=;end=0
+ config
  while [ -d /data/user/0/io.github.xyzhuang.ecocore ];do
   config
+  [ "$method" != 1 ] || exit 42
   [ "$flag" != 0 ] || break
-  kill -0 "$watch" 2>/dev/null || exit 76
+  kill -0 "$watch" "$watcher" 2>/dev/null || { reason watch;exit 76; }
   upt
   if [ "$last" != "$period/$span/$method" ] || [ -e super.reload ];then
    rm -f super.reload
    clearRules || exit 76
    phase=start;last="$period/$span/$method"
   fi
-  if [ "$now" -ge "${checkAt:-0}" ];then
+  if [ "$flag" = 3 ];then side=1;checkAt=0
+  elif [ "$now" -ge "${checkAt:-0}" ];then
    side=0
    case "$(cmd deviceidle get screen 2>&1)" in
     true)side=1;;
@@ -216,34 +255,19 @@ if [ "$1" = run ];then
    if [ "$phase" = hold ];then
     clearRules || exit 76
     upt
-    phase=open;end=$((now+span));echo "open $end 0" >super.status
+    phase=open;end=$((now+span));echo "$boot/$flag/$period/$span/$method $now $end" >super.deadline;echo "open $end 0" >super.status
    else
-    phase=hold;end=$((now+period*60-span))
+    phase=hold;end=$((now+cycleSeconds-span))
+    echo "$boot/$flag/$period/$span/$method $end $((end+span))" >super.deadline
     hold || exit 76
    fi
   fi
-  if [ "$method" = 1 ] && [ "$phase" = hold ];then
-   upt
-   if [ "$now" -ge "$reconcileAt" ] && [ "$now" -lt "$end" ];then
-    reconcileFrozen || exit 76
-    upt;reconcileAt=$((now+5))
-   fi
-  fi
-  if read -t 2 -r uid action st other <&6 && [ "$phase" = hold ];then
+  tick=2
+  if [ "$phase" != sleep ] && [ "$((end-now))" -le 1 ];then tick=1;fi
+  if read -t "$tick" -r uid action st other <&6 && [ "$phase" = hold ];then
    case "$uid" in ''|*[!0-9]*)continue;;esac
    case "$candidates" in *" $uid "*) ;;*)continue;;esac
    case "$action" in procstate|gone|active) ;;*)continue;;esac
-   if [ "$method" = 1 ];then
-    if [ "$action" = procstate ] && cached "$st";then
-     # Coalesce nearby process changes into one scan with fresh exemptions.
-     upt
-     if [ "$((now+1))" -lt "$reconcileAt" ];then reconcileAt=$((now+1));fi
-    else
-     thaw "$uid" || exit 76
-     freezeStatus
-    fi
-    continue
-   fi
    case "$media" in *" $uid "*)continue;;esac
    case "$blocked " in
     *" $uid "*)
@@ -258,26 +282,66 @@ if [ "$1" = run ];then
  exit 0
 fi
 if [ "$1" = supervise ];then
- sh /data/adb/ecocore-apk/super.sh run
- result=$?
- clearRules
- if [ "$result" != 0 ];then echo 'error 0 0' >super.status;fi
- exit "$result"
+ # The parent owns super.lock. Keep the deadline across a transient
+ # failure so restarting never moves the release window further away.
+ retries=0
+ while :;do
+  config
+  [ "$flag" != 0 ] && [ ! -e disable ] || exit 0
+  upt;started=$now
+  if [ "$method" = 1 ];then
+   clearRules || exit 76
+   "$PWD/eco-monitor" freeze
+  else
+   sh /data/adb/ecocore-apk/super.sh run
+  fi
+  result=$?
+  clearRules || { reason cleanup;echo 'error 0 0' >super.status;exit 76; }
+  [ "$result" != 42 ] || continue
+  if [ "$result" != 0 ] && [ "$method" = 1 ];then reason native-freeze;fi
+  [ "$result" != 0 ] || exit 0
+  config
+  [ "$flag" != 0 ] && [ ! -e disable ] && [ -d /data/user/0/io.github.xyzhuang.ecocore ] || exit 0
+  upt
+  if [ "$((now-started))" -gt 180 ];then retries=0;fi
+  retries=$((retries+1))
+  if [ "$retries" -gt 3 ];then echo 'error 0 0' >super.status;exit "$result";fi
+  echo 'retry 0 0' >super.status
+  sleep "$((retries*2))"
+ done
 fi
 config
 if [ "$1" = stop ];then set -- set 0 "$period" "$span";fi
+if [ "$1" = resume ];then
+ [ "$flag" != 0 ] && [ ! -e disable ] && [ "$method" = 1 ] || exit 0
+ if alive;then
+  if [ "$(readlink "/proc/$pid/exe")" = "$PWD/eco-monitor" ];then exit 0;fi
+  kill -TERM "$pid" || exit 76
+  n=0
+  while alive && [ "$n" -lt 40 ];do sleep .15;n=$((n+1));done
+  if alive;then exit 76;fi
+  n=0
+  while ! "$bb" flock -n super.lock true && [ "$n" -lt 35 ];do sleep .1;n=$((n+1));done
+ fi
+ "$bb" flock -n super.lock true || exit 0
+ echo 'start 0 0' >super.status
+ nohup "$bb" setsid "$bb" flock -n super.lock sh /data/adb/ecocore-apk/super.sh supervise </dev/null >/dev/null 2>&1 &
+ exit 0
+fi
 if [ "$1" = set ];then
  case "$2" in 0|1|2|3) ;;*)exit 72;;esac
- case "$3" in 1|2|3|5|10|15|20|30|45|60) ;;*)exit 72;;esac
- case "$4" in 10|15|20|30|45|60|90|120|180|300) ;;*)exit 72;;esac
- [ "$4" -lt "$(($3*60))" ] || exit 77
+ periodValue "$3" || exit 72
+ case "$4" in ""|0*|*[!0-9]*|??????*)exit 72;;esac
+ [ "$4" -lt "$cycleSeconds" ] || exit 77
  if [ -n "$5" ];then
   case "$5" in 0|1) ;;*)exit 72;;esac
-  if alive && [ ! -f super.v191 ];then
+  if alive && { [ ! -f super.v122 ] || { [ "$5" = 1 ] && [ ! -f super.shell14 ] && [ "$(readlink "/proc/$pid/exe")" != "$PWD/eco-monitor" ]; }; };then
    kill -TERM "$pid" || exit 76
    n=0
    while alive && [ "$n" -lt 30 ];do sleep .15;n=$((n+1));done
    if alive;then exit 76;fi
+   n=0
+   while ! "$bb" flock -n super.lock true && [ "$n" -lt 30 ];do sleep .1;n=$((n+1));done
   fi
   method=$5
   echo "$method" >super.method.new && mv super.method.new super.method || exit 76
@@ -293,18 +357,23 @@ if [ "$1" = set ];then
  fi
  n=0
  while [ "$n" -lt 45 ];do
-  if [ "$flag" = 0 ];then if ! alive;then break;fi
+  if [ "$flag" = 0 ];then if ! alive && "$bb" flock -n super.lock true;then break;fi
   elif alive && [ ! -e super.reload ] && grep -qE '^(hold|sleep|open) ' super.status;then break;fi
   sleep .15;n=$((n+1))
  done
- if [ "$flag" != 0 ] && ! alive;then exit 76;fi
+ if [ "$flag" != 0 ] && ! alive && ! grep -q "^retry " super.status;then exit 76;fi
  if [ "$flag" = 0 ] && alive;then exit 76;fi
 fi
 phase=off;end=0;count=0
 if alive;then read -r phase end count <super.status
+elif [ "$flag" != 0 ] && grep -q '^retry ' super.status && ! "$bb" flock -n super.lock true;then phase=retry
 else
- clearRules || exit 76
- if [ "$flag" != 0 ];then phase=error;fi
+ if "$bb" flock -n super.lock true;then
+  clearRules || exit 76
+  if [ "$flag" != 0 ];then phase=error;fi
+ elif [ "$flag" != 0 ];then phase=start;fi
 fi
 upt
-echo "$flag $period $span $phase $((end-now)) $count $method"
+detail=unknown
+if [ "$phase" = error ] && [ -s super.last-error ];then read -r errtime detail <super.last-error;fi
+echo "$flag $period $span $phase $((end-now)) $count $method $detail"

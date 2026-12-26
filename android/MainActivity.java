@@ -27,10 +27,10 @@ public final class MainActivity extends Activity {
     }
     void appearance(){
         boolean dark=isNight();
-        int bg=dark?Color.BLACK:0xfff4f7f6;
+        int bg=dark?Color.BLACK:0xffdbf6e8;
         Window win=getWindow();
         frame.setBackgroundColor(bg);view.setBackgroundColor(bg);
-        win.setStatusBarColor(bg);win.setNavigationBarColor(bg);
+        win.setStatusBarColor(bg);win.setNavigationBarColor(dark?Color.BLACK:0xfff3f5f9);
         win.setNavigationBarContrastEnforced(false);
         if(Build.VERSION.SDK_INT>=30){
             WindowInsetsController c=win.getInsetsController();
@@ -57,6 +57,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        updates=new UpdateCheck(this);
         view=new WebView(this);
         prefs=getSharedPreferences("display",MODE_PRIVATE);
         frame=new android.widget.FrameLayout(this);
@@ -111,15 +112,29 @@ public final class MainActivity extends Activity {
             "exec sh aod.sh "+action,null);
     }
     String call(String op,String content,String hash)throws Exception{
+        boolean powerCache=op.equals("powerCacheRead")||op.equals("powerCacheWrite");
+        if(powerCache||op.equals("cacheRead")||op.equals("cacheWrite")){
+            android.util.AtomicFile file=new android.util.AtomicFile(new File(getCacheDir(),powerCache?"limits-v1.txt":"thread-list-v1.json"));
+            if(op.equals("cacheRead")||op.equals("powerCacheRead")){
+                try{return new String(file.readFully(),StandardCharsets.UTF_8);}catch(IOException e){return "";}
+            }
+            if(content.isEmpty()){file.delete();return "";}
+            if(content.length()>1048576)throw new Failure(66);
+            FileOutputStream stream=file.startWrite();
+            try{stream.write(content.getBytes(StandardCharsets.UTF_8));file.finishWrite(stream);}
+            catch(IOException e){file.failWrite(stream);throw e;}
+            return "";
+        }
         if(op.equals("connect")){
             root=null;
             String mode=su("apk="+quote(getApplicationInfo().sourceDir)+"\n"+asset("connect.sh"),null).trim();
+            String result=mode;mode=result.split("\n",2)[0];
             if(mode.equals("standalone")||mode.equals("off")||mode.equals("incomplete"))root=OWN;
             else throw new Failure(60);
             if(mode.equals("standalone")){
                 try { aodCommand("resume"); } catch(Exception ignored) {}
             }
-            return mode;
+            return result;
         }
         if(root==null)throw new Failure(60);
         if(op.equals("master")&&content.matches("on|off")){
@@ -137,19 +152,29 @@ public final class MainActivity extends Activity {
             return su("cd "+OWN+" || exit 60\numask 077\ncat >doze.new <<'ECO_END'\n"+body+"\nECO_END\nmv doze.new doze.sh || exit 73\nexec sh doze.sh "+content,null);
         }
         if(op.equals("doze"))return su("cmd deviceidle get deep;cmd deviceidle get light;cmd deviceidle get charging",null);
-        if(op.equals("super")&&content.matches("read|stop|set [0-3] [0-9]{1,2} [0-9]{2,3}( [01])?")){
+        if(op.equals("super")&&content.matches("read|stop|set [0-3] [1-9][0-9]{0,4}s? [1-9][0-9]{0,4}( [01])?")){
             String body=asset("super.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >super.new <<'ECO_END'\n"+body+"\nECO_END\nmv super.new super.sh || exit 73\nexec sh super.sh "+content,null);
         }
-        if(op.equals("device")&&content.matches("read|display (0[.][25]|[0-9]{1,2}) (0|90|120) (60|90|120)|tune [0-9]{6,7} [0-9]{6,7} [0-9]{3}|locks|(rr|cpu|gpu) [01]|input (0|10|20|30|40|60|80|100|reset)")){
+        if(op.equals("device")&&content.matches("read|display (0|[1-9][0-9]{0,2})([.][0-9]{1,3})? (0|90|120) (60|90|120)|tune [0-9]{6,7} [0-9]{6,7} [0-9]{3}|locks|(rr|cpu|gpu) [01]|input (0|[1-9][0-9]{0,5}|reset)")){
             String body=asset("adaptive.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >adaptive.new <<'ECO_END'\n"+body+"\nECO_END\nmv adaptive.new adaptive.sh || exit 73\nexec sh adaptive.sh "+content,null);
         }
-        if(op.equals("power")&&content.matches("read|reset|apply [0-9]{6,7} [0-9]{6,7} [0-9]{1,4} (0|1|15|16) [0-3] [0-9]{6,7} (200|500|1000|2000) [01]")){
+        if(op.equals("power")&&content.matches("read|reset|apply [0-9]{6,7} [0-9]{6,7} [0-9]{1,4} (0|1|15|16) [0-3] [0-9]{6,7} [1-9][0-9]{2,4} [01]")){
             return su("apk="+quote(getApplicationInfo().sourceDir)+"\nset -- "+content+"\n"+asset("power.sh").replace("#__ECO_GUARD__",asset("guard.sh")),null);
         }
         String prefix="cd "+root+" || exit 64\n[ ! -e disable ] && [ ! -e remove ] || exit 62\n";
         if(root.equals(OWN))prefix+="[ ! -d "+MODULE+" ] || [ -e "+MODULE+"/disable ] || [ -e "+MODULE+"/remove ] || exit 62\n";
+        if(op.equals("listState")){
+            String state=su(prefix+
+                "if x=$(stat -c '%i:%s:%y' /data/system/packages.list system-policy.conf sync-apps.sh 2>/dev/null);then echo \"$x\" | sha256sum;else echo;fi\n"+
+                "sha256sum exceptions.conf && cat exceptions.conf",null);
+            return state.startsWith("\n")?state:java.util.Locale.getDefault().toLanguageTag()+":"+state;
+        }
+        if(op.equals("restorePreset")&&hash.matches("[0-9a-f]{64}")){
+            return su(prefix+"umask 077\nexport apk="+quote(getApplicationInfo().sourceDir)+"\n"+
+                "set -- restore "+hash+"\n"+asset("first-run.sh"),null);
+        }
         if(op.equals("list"))return su(prefix+"sh sync-apps.sh list",null);
         if(op.equals("read"))return su(prefix+"sha256sum exceptions.conf && cat exceptions.conf",null);
         if(op.equals("save")&&hash.matches("[0-9a-f]{64}")&&content.length()<262144&&content.indexOf(0)==-1)
@@ -285,17 +310,79 @@ public final class MainActivity extends Activity {
         android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
         d.setColor(color);d.setCornerRadius(px(radius));return d;
     }
+    // Only duration pickers have a numeric entry. Frequencies remain discrete.
+    void durationEntry(String id,JSONObject selected,android.widget.LinearLayout panel,
+                       android.app.Dialog dialog,int fg,int muted,int cell){
+        boolean decimal=id.equals("delay")||id.equals("pDelay");
+        int scale=decimal?1000:1;
+        int minimum,maximum;
+        String hint,unit=id.equals("input")?"ms":"秒";
+        switch(id){
+            case "input": minimum=0; maximum=selected.optInt("max",100);hint="0–"+maximum;break;
+            case "pDelay": minimum=200;maximum=60000;hint="0.2–60";break;
+            case "delay": minimum=50;maximum=300000;hint="0.05–300";break;
+            case "period": minimum=10;maximum=86400;hint="10–86400";break;
+            case "windowS": minimum=1;maximum=86399;hint="1–86399";break;
+            default:return;
+        }
+        String value=selected.optString("value","");
+        if(value.matches("[0-9]+s?([.][0-9]+)?")){
+            if(id.equals("period"))value=value.endsWith("s")?value.substring(0,value.length()-1):String.valueOf(Integer.parseInt(value)*60);
+            if(id.equals("pDelay"))value=new java.math.BigDecimal(value).movePointLeft(3).stripTrailingZeros().toPlainString();
+        }else value="";
+        android.widget.TextView desc=new android.widget.TextView(this);
+        desc.setTextColor(muted);desc.setTextSize(12);desc.setPadding(px(6),px(14),0,px(7));
+        desc.setText("自定义  ·  "+hint+" "+unit+(decimal?"，最多三位小数":"，整数"));
+        panel.addView(desc);
+        android.widget.LinearLayout row=new android.widget.LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.EditText field=new android.widget.EditText(this);
+        field.setSingleLine();field.setTextSize(16);field.setTextColor(fg);
+        field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|(decimal?android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL:0));
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        field.setText(value);field.setSelectAllOnFocus(true);
+        field.setBackground(pill(cell,16));field.setPadding(px(13),0,px(10),0);
+        field.setContentDescription("自定义时长，单位"+unit);
+        row.addView(field,new android.widget.LinearLayout.LayoutParams(0,px(46),1));
+        android.widget.TextView suffix=new android.widget.TextView(this);
+        suffix.setText(unit);suffix.setTextSize(14);suffix.setTextColor(muted);suffix.setGravity(Gravity.CENTER);
+        row.addView(suffix,px(42),px(46));
+        android.widget.TextView use=new android.widget.TextView(this);
+        use.setText(id.equals("input")?"应用":"选用");use.setTextSize(15);
+        use.setTypeface(Typeface.DEFAULT_BOLD);use.setGravity(Gravity.CENTER);
+        use.setTextColor(0xff092e24);use.setBackground(pill(0xff78dfac,18));
+        row.addView(use,px(76),px(46));panel.addView(row);
+        use.setOnClickListener(v->{
+            String raw=field.getText().toString().trim().replace(',','.');
+            int n;
+            try{
+                if(!raw.matches(decimal?"[0-9]{0,6}([.][0-9]{1,3})?":"[0-9]{1,6}"))throw new NumberFormatException();
+                n=new java.math.BigDecimal(raw).multiply(java.math.BigDecimal.valueOf(scale)).intValueExact();
+                if(n<minimum||n>maximum)throw new NumberFormatException();
+            }catch(ArithmeticException|NumberFormatException ex){
+                field.requestFocus();field.setError("请输入 "+hint+" "+unit+(decimal?"，最多三位小数":"的整数"));return;
+            }
+            view.evaluateJavascript("customDuration("+JSONObject.quote(id)+","+n+")",null);
+            dialog.dismiss();
+        });
+        field.setOnEditorActionListener((v,action,event)->{
+            if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_DONE)return false;
+            use.performClick();return true;
+        });
+    }
+
+
     void choices(String id,String name,String raw,int selected){
         if(isFinishing()||isDestroyed()||!id.matches("pStyle|pFloor|pDelay|capA|capB|capG|idle|highHz|lowHz|delay|offA|offB|idleG|input|theme|period|windowS|superMethod"))return;
         try{
             JSONArray items=new JSONArray(raw);
             if(items.length()>60||items.length()==0)return;
             boolean dark=isNight();
-            int bg=dark?0xff101413:0xfff6faf8,fg=dark?0xffedf5f2:0xff152b27;
-            int muted=dark?0xffb2bfb9:0xff546860,cell=dark?0xff202724:0xffe6efeb;
+            int bg=dark?0xff1c211f:0xffffffff,fg=dark?0xffedf5f2:0xff152b27;
+            int muted=dark?0xffb2bfb9:0xff546860,cell=dark?0xff303934:0xfff1f5f4;
             android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_Dialog_NoActionBar);
             android.widget.LinearLayout panel=new android.widget.LinearLayout(this);
-            panel.setOrientation(1);panel.setPadding(px(14),px(12),px(14),px(17));panel.setBackground(pill(bg,22));
+            panel.setOrientation(1);panel.setPadding(px(14),px(12),px(14),px(17));panel.setBackground(pill(bg,28));
             android.widget.LinearLayout row=new android.widget.LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             android.widget.TextView title=new android.widget.TextView(this),done=new android.widget.TextView(this);
@@ -316,7 +403,7 @@ public final class MainActivity extends Activity {
                 android.widget.TextView t=new android.widget.TextView(this);
                 t.setText(o.getString("label").replace(" MHz",""));t.setTextSize(13);t.setGravity(Gravity.CENTER);
                 t.setSingleLine();t.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-                t.setTextColor(i==selected?0xff092e24:fg);t.setBackground(pill(i==selected?0xff7ce3c3:cell,11));
+                t.setTextColor(i==selected?0xff092e24:fg);t.setBackground(pill(i==selected?0xff78dfac:cell,17));
                 t.setSelected(i==selected);
                 t.setOnClickListener(v->{
                     if(prefs.getBoolean("vibration",true))v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
@@ -325,7 +412,14 @@ public final class MainActivity extends Activity {
                 android.widget.GridLayout.LayoutParams lp=new android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(rows/cols),android.widget.GridLayout.spec(rows%cols,1f));
                 lp.width=0;lp.height=px(42);lp.setMargins(px(3),px(3),px(3),px(3));grid.addView(t,lp);rows++;
             }
-            scroll.addView(grid,-1,-2);panel.addView(scroll,-1,Math.min(px(48*((rows+cols-1)/cols)),(int)(getResources().getDisplayMetrics().heightPixels*.61)));
+            boolean timed=id.matches("input|delay|pDelay|period|windowS");
+            scroll.addView(grid,-1,-2);panel.addView(scroll,-1,Math.min(px(48*((rows+cols-1)/cols)),(int)(getResources().getDisplayMetrics().heightPixels*(timed?.33:.61))));
+            if(timed){
+                JSONObject opt=items.optJSONObject(selected);
+                durationEntry(id,opt==null?new JSONObject():opt,panel,dialog,fg,muted,cell);
+                panel.setFocusableInTouchMode(true);panel.requestFocus();
+                dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+            }
             dialog.setContentView(panel);dialog.setCanceledOnTouchOutside(true);
             Window w=dialog.getWindow();w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
             w.setGravity(Gravity.BOTTOM);w.setDimAmount(.58f);
@@ -334,7 +428,11 @@ public final class MainActivity extends Activity {
         }catch(Exception e){toast("无法读取选项，请刷新");}
     }
 
+    private UpdateCheck updates;
+    @Override protected void onResume(){super.onResume();updates.resume();}
+    @Override protected void onPause(){updates.pause();super.onPause();}
     final class Bridge {
+        @JavascriptInterface public void checkUpdates(){runOnUiThread(()->updates.check(true));}
         @JavascriptInterface public void pick(String id,String name,String choicesJson,int i){runOnUiThread(()->choices(id,name,choicesJson,i));}
         @JavascriptInterface public void sharedList(){runOnUiThread(()->allowList());}
 
@@ -377,7 +475,7 @@ public final class MainActivity extends Activity {
         }
     }
     @Override public void onBackPressed(){
-        view.evaluateJavascript("(()=>{if(document.body.classList.contains('paused'))return false;if($('prefs').open){$('prefs').close();return true}if($('sheet').open){if(!busy)$('sheet').close();return true}if(busy)return true;if(dirty())return !confirm('退出并放弃未保存的修改？');if(!$('power').hidden){page(textMode);return true}if(!$('editor').hidden){page(false);return true}if(multi){$('multi').click();return true}return false})()",v->{if("false".equals(v))finish();});
+        view.evaluateJavascript("(()=>{if(typeof restoring!=='undefined'&&restoring)return true;if(document.body.classList.contains('paused'))return false;if($('prefs').open){$('prefs').close();return true}if($('sheet').open){if(!busy)$('sheet').close();return true}if(busy)return true;if(dirty())return !confirm('退出并放弃未保存的修改？');if(!$('power').hidden){page(textMode);return true}if(!$('editor').hidden){page(false);return true}if(multi){$('multi').click();return true}return false})()",v->{if("false".equals(v))finish();});
     }
-    @Override protected void onDestroy(){worker.shutdown();view.removeJavascriptInterface("Eco");view.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){updates.destroy();worker.shutdown();view.removeJavascriptInterface("Eco");view.destroy();super.onDestroy();}
 }
