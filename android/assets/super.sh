@@ -27,6 +27,18 @@ sameProcess(){
 reason(){
  echo "$(date +%s) $1" >super.last-error
 }
+# A vendor freezer may still hold a cgroup after ActivityManager has released it.
+# Only use this fallback after the normal retries. Never write cgroup.freeze directly.
+amReleased(){
+ local pkg
+ pkg=$(tr '\000' '\n' <"/proc/$2/cmdline" | head -1)
+ pkg=${pkg%%:*}
+ case "$pkg" in ''|*[!A-Za-z0-9_.]*)return 1;;esac
+ dumpsys -t 3 activity processes "$pkg" </dev/null 2>/dev/null | "$bb" awk -v uid="$1" -v pid="$2" '
+  /\*APP\*/ {hit=($2=="UID" && $3==uid && index($0," " pid ":")>0);next}
+  hit && /isFrozen=/ {if($0~/isFrozen=false([[:space:]]|$)/ && $0~/isPendingFreeze=false([[:space:]]|$)/)ok=1;hit=0}
+  END{exit !ok}' && sameProcess "$1" "$2" "$3"
+}
 thaw(){
  [ -s super.frozen ] || return 0
  local failed=0 uid pid stamp attempt state
@@ -45,6 +57,7 @@ thaw(){
     false|*"could not find process"*) break;;
    esac
    if [ "$attempt" -ge 3 ];then
+    if [ "$state" = true ] && amReleased "$uid" "$pid" "$stamp";then break;fi
     echo "$uid $pid $stamp" >>super.remaining
     failed=1;reason thaw;break
    fi

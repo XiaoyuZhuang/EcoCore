@@ -97,7 +97,7 @@ if [ "$1" = off ];then
  fi
  touch disable
  sh aod.sh pause >/dev/null || fail=1
- sh super.sh stop >/dev/null || fail=1
+ sh super.sh stop >/dev/null || { fail=1;bgError=86; }
  echo "$boot 0 0 0" >adaptive.tmp && mv adaptive.tmp adaptive.cfg
  n=0
  while [ -s adaptive.pid ] && [ "$n" -lt 45 ];do sleep .15;n=$((n+1));done
@@ -106,11 +106,15 @@ if [ "$1" = off ];then
  if [ -s input.orig ] && [ -s paused/input ];then sh adaptive.sh input reset >/dev/null || fail=1;fi
  read -r dm dt rest <paused/deep;sh doze.sh set 0 "$dt" >/dev/null || fail=1
  if read -r id a b c d e x y z l <paused/power && [ "$id" = "$boot" ] && [ "$x" != 0 ];then
-  sh masterpower.sh reset >/dev/null || fail=1
+  sh masterpower.sh reset >/dev/null || {
+   rc=$?
+   case "$rc" in 71|81)powerError=$rc;;*)powerError=85;;esac
+   fail=1
+  }
  fi
  white - master.allow
  stopEngine || fail=1
- if [ "$fail" = 0 ];then touch paused/done;echo off;else rm -f paused/done;exit 78;fi
+ if [ "$fail" = 0 ];then touch paused/done;echo off;else rm -f paused/done;exit "${powerError:-${bgError:-78}}";fi
  exit 0
 fi
 [ "$1" = on ] && [ -f paused/saved ] || exit 78

@@ -37,4 +37,4 @@ def conflict_ui(h):
  await power('read')
 };
 let applyTimer=0;""")
-    return h.replace('const errors={', "const errors={82:'请先停用若晴模块。',83:'若晴文件缺失或版本不匹配，未执行停止。',84:'若晴自带恢复流程未完成，请在若晴中核对状态。',").replace('},60000);', "},op==='stopRuoqing'?100000:60000);")
+    return h.replace('const errors={', "const errors={86:'后台冻结或网络限制尚未解除，请重试关闭。',85:'整机限频未能恢复，请检查 CPU 和 GPU 档位及写入权限，再重试关闭。',82:'请先停用若晴模块。',83:'若晴文件缺失或版本不匹配，未执行停止。',84:'若晴自带恢复流程未完成，请在若晴中核对状态。',").replace('},60000);', "},op==='stopRuoqing'?100000:60000);")

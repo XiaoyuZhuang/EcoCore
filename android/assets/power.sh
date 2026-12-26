@@ -156,8 +156,23 @@ if [ "$1" != read ];then
  prevA=$x;prevB=$y
  if [ "$x" = 0 ];then prevA=$oldA;prevB=$oldB;fi
  prevG=$(cat "$G");prevL=$(cat "$L");prevD=$(cat "$D")
+ # KGSL may expose these two writable attributes with a read-only mode.
+ writeStart() (
+  case "$1" in "$L"|"$D") ;; *)exit 1;;esac
+  [ "$(cat "$1")" != "$2" ] || exit 0
+  mode=$(stat -c %a "$1") || exit 1
+  if [ "$mode" = 444 ];then
+   [ "$(stat -c %u "$1")" = 0 ] || exit 1
+   node=$1
+   trap 'chmod 444 "$node" || exit 1' EXIT
+   trap 'exit 1' HUP INT TERM
+   chmod 644 "$node" || exit 1
+  fi
+  echo "$2" > "$1" || exit 1
+  [ "$(cat "$1")" = "$2" ] || exit 1
+ )
  rollback(){
-  if [ "$changedL" = 1 ];then echo "$prevD" > "$D"; echo "$prevL" > "$L";fi
+  if [ "$changedL" = 1 ];then writeStart "$L" "$prevL" && writeStart "$D" "$prevD";fi
   if [ "$changedG" = 1 ];then echo "$prevG" > "$G";fi
   echo "$prevA" > "$A";echo "$prevB" > "$B"
  }
@@ -165,7 +180,7 @@ if [ "$1" != read ];then
   echo "$ta" > "$A" && echo "$tb" > "$B" || return 1
   if [ "$changedG" = 1 ];then echo "$tg" > "$G" && [ "$(cat "$G")" = "$tg" ] || return 1;fi
   if [ "$changedL" = 1 ];then
-   echo "$tl" > "$L" && echo "$td" > "$D" && [ "$(cat "$D")" = "$td" ] && [ "$(cat "$L")" = "$tl" ] || return 1
+   writeStart "$L" "$tl" && writeStart "$D" "$td" && [ "$(cat "$D")" = "$td" ] && [ "$(cat "$L")" = "$tl" ] || return 1
   fi
   sleep .25
   [ "$(cat "$A")" -le "$ta" ] && [ "$(cat "$B")" -le "$tb" ] || return 1
@@ -190,6 +205,15 @@ if [ "$1" != read ];then
  if [ "$x" = 0 ];then
   wake
   sleep .3
+  paused=/data/adb/ecocore-apk/paused
+  if [ "$1" = reset ] && [ "$prevA" = "$oldA" ] && [ -e /data/adb/ecocore-apk/disable ] && [ ! -e "$paused/done" ] && [ -s "$paused/power" ];then
+   if read -r savedBoot oa ob og ol od ca cb cz cl <"$paused/power" && [ "$savedBoot" = "$boot" ] && [ "$oa:$ob" = "$oldA:$oldB" ];then
+    prevA=$ca;prevB=$cb
+   fi
+  fi
+  # A guard already inside its update loop may have put back our exact caps.
+  if [ "$1" = reset ] && [ "$prevA" != "$oldA" ] && [ "$(cat "$A")" = "$prevA" ] && ! ruoqing_conflict;then echo "$oldA" >"$A" || exit 73;fi
+  if [ "$1" = reset ] && [ "$prevB" != "$oldB" ] && [ "$(cat "$B")" = "$prevB" ] && ! ruoqing_conflict;then echo "$oldB" >"$B" || exit 73;fi
  else
   guardStart
   if [ ! -e /data/adb/ecocore-apk/disable ];then pressureStart || exit 81;fi

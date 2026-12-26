@@ -2,9 +2,22 @@
 
 EcoCore 是为 **荣耀 WIN** 开发的 Android 调度与省电工具，由 **xyzhuang** 维护。
 
-**[下载 v1.14.9 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.14.9/EcoCore-1.14.9.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
+**[下载 v1.14.11 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.14.11/EcoCore-1.14.11.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
 
-下载 **EcoCore-1.14.9.apk**。APK 已内置调度引擎，首次使用需要在 KernelSU 中授予 Root 权限。原签名版本可以直接覆盖安装，保留已有配置，无需重启手机。
+## v1.14.11 已发布
+
+**建议使用后台冻结、GPU 起步频率或经常切换调度工具的用户升级。** 下载 **EcoCore-1.14.11.apk**，可直接覆盖安装同签名旧版，保留配置，无需重启手机。
+
+### 关闭总开关时的修复
+
+- 恢复 GPU 最低档和默认档时，若驱动节点为 Root 所有且只读，临时允许 Root 写入，核对档位后恢复原权限。
+- 退出限频监听后，如果 CPU 上限仍与 EcoCore 设置的值完全一致，且未检测到若晴接管，会再尝试恢复原上限。
+- 解除后台冻结时，如果内核仍显示冻结，会进一步核对 Android 活动管理器对同一进程的记录，避免系统冻结导致反复提示“部分设置尚未恢复”。不会直接改写系统冻结状态。
+- 关闭失败时，提示会区分整机限频恢复失败和后台冻结或网络限制未解除。
+
+**升级后仍显示“部分设置尚未恢复”时**，请先保持其他调度工具关闭，在 EcoCore 点「重试关闭」。确认显示“已关闭全部策略”后，再开启其他工具。刷新只会重新读取状态。
+
+APK 已内置调度引擎，首次使用需在 KernelSU 中授予 Root 权限。支持检查更新的旧版每天首次打开时会自动检查一次，也可以在「设置」中点「检查更新」。
 
 ## v1.14.9 · 限频冲突识别与 Root 刷新
 
