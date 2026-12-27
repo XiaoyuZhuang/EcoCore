@@ -102,8 +102,8 @@ parseDelay(){
 }
 display(){
  parseDelay "$1" || return 1
- case "$2" in 0|60|90|120) ;;*)return 1;;esac
- case "$3" in 60|90|120) ;;*)return 1;;esac
+ case "$2" in 0|60|90|120|185) ;;*)return 1;;esac
+ case "$3" in 60|90|120|185) ;;*)return 1;;esac
  delay=$1;high=$2;lowHz=$3
 }
 checkpanel(){
@@ -224,7 +224,7 @@ cleanup(){
 }
 case "$1" in
  native-caps) config;resilient_caps "$((cpu*$2))" "$((gpu*$2))";exit $?;;
- native-hz) case "$2" in 0|60|90|120) switchhz "$2";exit $?;;*)exit 72;;esac;;
+ native-hz) case "$2" in 0|60|90|120|185) switchhz "$2";exit $?;;*)exit 72;;esac;;
 esac
 if [ "$1" = worker ];then
  echo $$ >adaptive.pid

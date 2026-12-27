@@ -2,13 +2,17 @@
 
 EcoCore 是为 **荣耀 WIN** 开发的 Android 调度与省电工具，由 **xyzhuang** 维护。
 
-**[下载 v1.14.11 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.14.11/EcoCore-1.14.11.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
+**[下载 v1.14.12 APK](https://github.com/XiaoyuZhuang/EcoCore/releases/download/v1.14.12/EcoCore-1.14.12.apk)** · [查看最新版本与校验信息](https://github.com/XiaoyuZhuang/EcoCore/releases/latest)
 
-## v1.14.11 已发布
+## v1.14.12 · 动态刷新率新增 185 Hz
 
-**建议使用后台冻结、GPU 起步频率或经常切换调度工具的用户升级。** 下载 **EcoCore-1.14.11.apk**，可直接覆盖安装同签名旧版，保留配置，无需重启手机。
+在「动态 → 动态刷新率」中，「活动时」和「闲置时」都可以选择 **185 Hz**。例如，开启「根据触摸切换」，把「活动时」设为 185 Hz、「闲置时」设为 60 Hz，停止触摸达到设定时间后就会切回 60 Hz。
 
-### 关闭总开关时的修复
+仅在系统提供对应显示模式时可用。185 Hz 指屏幕刷新率，应用帧率由应用和系统决定。此版本的 185 Hz 切换尚未经过真机验证。
+
+在「设置 → 检查更新」中打开 GitHub 发布页，下载 **EcoCore-1.14.12.apk** 覆盖安装即可。升级保留原有配置，无需重启手机。新安装的默认值仍为活动时跟随系统、闲置 0.2 秒后切换至 60 Hz。
+
+## v1.14.11 · 关闭总开关时的修复
 
 - 恢复 GPU 最低档和默认档时，若驱动节点为 Root 所有且只读，临时允许 Root 写入，核对档位后恢复原权限。
 - 退出限频监听后，如果 CPU 上限仍与 EcoCore 设置的值完全一致，且未检测到若晴接管，会再尝试恢复原上限。

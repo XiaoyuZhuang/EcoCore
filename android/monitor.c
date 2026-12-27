@@ -168,6 +168,7 @@ static int drift(void){
     }
     return 0;
 }
+static int validHz(int hz){return hz==60||hz==90||hz==120||hz==185;}
 static int display(void){
     int fd=-1,held=0,dirty=1,prev=-1,applied=-1,state=-1,rr=0,cpu=0,gpu=0,hi=0,lo=60;
     ms released=now(),delay=200,check=0;
@@ -180,7 +181,7 @@ static int display(void){
             if(!exists(APP)||exists("disable")||scan("adaptive.cfg","%63s%d%d%d",id,&rr,&cpu,&gpu)!=4||
                strcmp(id,boot)||!(rr||cpu||gpu))break;
             if(scan("display.cfg","%lf%d%d",&d,&hi,&lo)!=3||!(d>=.05&&d<=300)||
-               (lo!=60&&lo!=90&&lo!=120)||(hi&&hi!=60&&hi!=90&&hi!=120)){
+               !validHz(lo)||(hi&&!validHz(hi))){
                 hi=0;lo=60;d=.2;
             }
             delay=(ms)(d*1000+.5);
@@ -479,7 +480,7 @@ static int aod(void){
 int main(int argc,char **argv){
     umask(077);
     if(argc!=2||getuid()!=0||chdir(ROOT)||scan("/proc/sys/kernel/random/boot_id","%63s",boot)!=1)return 1;
-    if(!strcmp(argv[1],"version")){puts("eco-monitor-1153");return 0;}
+    if(!strcmp(argv[1],"version")){puts("eco-monitor-1154");return 0;}
     setenv("PATH","/system/bin:/system/xbin",1);
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,stop);signal(SIGINT,stop);
     timer=timerfd_create(CLOCK_BOOTTIME,TFD_CLOEXEC);

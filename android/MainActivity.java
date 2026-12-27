@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
             String body=asset("super.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >super.new <<'ECO_END'\n"+body+"\nECO_END\nmv super.new super.sh || exit 73\nexec sh super.sh "+content,null);
         }
-        if(op.equals("device")&&content.matches("read|display (0|[1-9][0-9]{0,2})([.][0-9]{1,3})? (0|60|90|120) (60|90|120)|tune [0-9]{6,7} [0-9]{6,7} [0-9]{3}|locks|(rr|cpu|gpu) [01]|input (0|[1-9][0-9]{0,5}|reset)")){
+        if(op.equals("device")&&content.matches("read|display (0|[1-9][0-9]{0,2})([.][0-9]{1,3})? (0|60|90|120|185) (60|90|120|185)|tune [0-9]{6,7} [0-9]{6,7} [0-9]{3}|locks|(rr|cpu|gpu) [01]|input (0|[1-9][0-9]{0,5}|reset)")){
             String body=asset("adaptive.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >adaptive.new <<'ECO_END'\n"+body+"\nECO_END\nmv adaptive.new adaptive.sh || exit 73\nexec sh adaptive.sh "+content,null);
         }
