@@ -325,6 +325,12 @@ if [ "$1" = supervise ];then
 fi
 config
 if [ "$1" = stop ];then set -- set 0 "$period" "$span";fi
+if [ "$1" = revive ];then
+ if [ "$flag" != 0 ] && [ ! -e disable ] && ! alive;then
+  nohup "$bb" setsid "$bb" flock -n super.lock sh /data/adb/ecocore-apk/super.sh supervise </dev/null >/dev/null 2>&1 &
+ fi
+ exit 0
+fi
 if [ "$1" = resume ];then
  [ "$flag" != 0 ] && [ ! -e disable ] && [ "$method" = 1 ] || exit 0
  if alive;then

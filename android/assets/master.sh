@@ -96,6 +96,7 @@ if [ "$1" = off ];then
   touch paused/saved || exit 78
  fi
  touch disable
+ sh brightness.sh pause >/dev/null || { fail=1;powerError=87; }
  sh aod.sh pause >/dev/null || fail=1
  sh super.sh stop >/dev/null || { fail=1;bgError=86; }
  echo "$boot 0 0 0" >adaptive.tmp && mv adaptive.tmp adaptive.cfg
@@ -136,6 +137,7 @@ fi
 rm -f disable paused/done paused/saved
 if [ -s paused/pressure ] && [ "$(cat paused/boot)" = "$boot" ];then sh masterpower.sh resume >/dev/null || fail=1;fi
 sh aod.sh resume >/dev/null || fail=1
+sh brightness.sh resume >/dev/null || fail=1
 if [ "$dm" = 1 ] || { [ "$dm" = 2 ] && [ "$(cat paused/boot)" = "$boot" ]; };then sh doze.sh set "$dm" "${dt:-20}" >/dev/null || fail=1;fi
 sh service.sh >/dev/null 2>&1 || fail=1
 if [ "$fail" != 0 ];then echo partial;else echo on;fi

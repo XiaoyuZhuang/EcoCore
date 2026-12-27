@@ -16,12 +16,13 @@ $dest = Join-Path $artifacts.FullName "EcoCore-$version.apk"
 $zig = if ($env:ECOCORE_ZIG) { $env:ECOCORE_ZIG } else { 'zig.exe' }
 & $zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra '-Wl,-z,max-page-size=16384' pressure.c -o assets/eco-pressure
 & $zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra '-Wl,-z,max-page-size=16384' monitor.c -o assets/eco-monitor
+& $zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra '-Wl,-z,max-page-size=16384' health.c -o assets/eco-health
 python.exe prepare.py
 node.exe --check check.js
 $b=New-Item -ItemType Directory -Path (Join-Path $artifacts.FullName ('build-'+[guid]::NewGuid().ToString('N')))
 & "$bt\aapt2.exe" compile --dir res -o "$b/res.zip"
 & "$bt\aapt2.exe" link -o "$b/app.apk" -I $lib --manifest AndroidManifest.xml -A assets "$b/res.zip"
-& "$jdk\javac.exe" -encoding UTF-8 --release 11 -classpath $lib -d "$b/classes" MainActivity.java ReleaseVersion.java UpdateCheck.java
+& "$jdk\javac.exe" -encoding UTF-8 --release 11 -classpath $lib -d "$b/classes" MainActivity.java ReleaseVersion.java UpdateCheck.java BrightnessPolicy.java BrightnessWorker.java DarkService.java DarkWorker.java DarkLists.java
 $classes=(Get-ChildItem "$b/classes" -Recurse -Filter '*.class').FullName
 & "$jdk\java.exe" -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --lib $lib --min-api 29 --output $b.FullName $classes
 & "$jdk\jar.exe" uf "$b/app.apk" -C $b.FullName classes.dex

@@ -70,7 +70,7 @@ if ! running "$R";then sh service.sh >/dev/null 2>&1;fi
 running "$R" || exit 64
 echo standalone
 if [ "$fresh" = 0 ] && [ -s adaptive.cfg ] && [ ! -s display.native ];then
- sh adaptive.sh migrate >/dev/null 2>&1 || echo '动态调度未恢复，请检查动态页'
+ sh adaptive.sh migrate >/dev/null 2>&1 || echo '动态调度未恢复，请检查屏幕页'
 fi
 if [ "$fresh" = 0 ] && [ -s super.cfg ] && [ -f super.method ] && [ "$(cat super.method)" = 1 ];then
  if ! ( sh super.sh resume ) 2>/dev/null;then

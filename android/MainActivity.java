@@ -15,6 +15,7 @@ import org.json.*;
 
 public final class MainActivity extends Activity {
     static final String SITE="https://eco.invalid/", MODULE="/data/adb/modules/AppOpt", OWN="/data/adb/ecocore-apk";
+    final ExecutorService localIO=Executors.newSingleThreadExecutor();
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     final LruCache<String,byte[]> icons=new LruCache<>(512);
     File iconDir;
@@ -124,11 +125,30 @@ public final class MainActivity extends Activity {
             return s;
         }finally{proc.destroy();}
     }
+    void startHealth(){
+        try{
+            su("cd "+OWN+" || exit 60\numask 077\nexport apk="+quote(getApplicationInfo().sourceDir)+"\n"+
+                "/data/adb/ksu/bin/busybox unzip -p \"$apk\" assets/health.sh >health.new && [ -s health.new ] && mv health.new health.sh && sh health.sh start",null);
+        }catch(Exception e){android.util.Log.e("EcoCore","Health start failed",e);}
+    }
+    String brightnessCommand(String action)throws Exception{
+        return su("cd "+OWN+" || exit 60\numask 077\nexport apk="+quote(getApplicationInfo().sourceDir)+"\n"+
+            "/data/adb/ksu/bin/busybox unzip -p \"$apk\" assets/brightness.sh >brightness.new && [ -s brightness.new ] && mv brightness.new brightness.sh || exit 65\n"+
+            "exec sh brightness.sh "+action,null);
+    }
     String aodCommand(String action)throws Exception{
         String apk=quote(getApplicationInfo().sourceDir);
         return su("cd "+OWN+" || exit 60\numask 077\n"+
             "/data/adb/ksu/bin/busybox unzip -p "+apk+" assets/aod.sh >aod.new && [ -s aod.new ] && mv aod.new aod.sh || exit 65\n"+
             "exec sh aod.sh "+action,null);
+    }
+    String screenPreset(String result){
+        if(!result.contains("ECO_SCREEN_PRESET"))return result;
+        if(Build.VERSION.SDK_INT>=37){
+            DarkService.prefs(this).edit().putBoolean("expanded",true).putBoolean("on",true)
+                .putBoolean("bar",false).putBoolean("paused",false).putBoolean("restore",false).apply();
+        }
+        return result.replace("ECO_SCREEN_PRESET\n","").replace("ECO_SCREEN_PRESET","").trim();
     }
     String call(String op,String content,String hash)throws Exception{
         boolean powerCache=op.equals("powerCacheRead")||op.equals("powerCacheWrite");
@@ -148,15 +168,34 @@ public final class MainActivity extends Activity {
         if(op.equals("connect")){
             root=null;
             String mode=su("apk="+quote(getApplicationInfo().sourceDir)+"\n"+asset("connect.sh"),null).trim();
-            String result=mode;mode=result.split("\n",2)[0];
+            String result=screenPreset(mode);mode=result.split("\n",2)[0];
             if(mode.equals("standalone")||mode.equals("off")||mode.equals("incomplete"))root=OWN;
             else throw new Failure(60);
             if(mode.equals("standalone")){
+                startHealth();
                 try { aodCommand("resume"); } catch(Exception ignored) {}
+                DarkService.sync(this);
+                try { brightnessCommand("resume"); }
+                catch(Exception failure) { result+="\n自动亮度调暗未恢复，请检查屏幕页"; }
             }
             return result;
         }
         if(root==null)throw new Failure(60);
+        if(op.equals("dark"))return dark(content);
+        if(op.equals("curveRead"))return brightnessCommand("curves");
+        if(op.equals("curveSave")){
+            if(!content.equals("default")){
+                try { BrightnessPolicy.points(content); }
+                catch(IllegalArgumentException bad){throw new Failure(89);}
+            }
+            String update=content.equals("default") ? "rm -f curve.user.csv" :
+                "printf '%s' "+quote(content)+" >curve.user.next && mv curve.user.next curve.user.csv";
+            return su("cd "+OWN+" || exit 60\numask 077\n[ ! -e disable ] || exit 62\n"+
+                update+" || exit 73\nexec sh brightness.sh curves",null);
+        }
+        if(op.equals("brightness") && content.matches("read|set [01] [012] ([1-9]|[1-5][0-9]|60) [01] ([1-9][0-9]|100)"))
+            return brightnessCommand(content);
+
         if(op.equals("stopRuoqing")){
             String cleanup="D=/data/user_de/0/com.ruoqing.freqcap/files/root\n"+
                 "M=/data/adb/modules/elite_freq_cap\n"+
@@ -171,10 +210,14 @@ public final class MainActivity extends Activity {
             StringBuilder names=new StringBuilder();
             for(String k:prefs.getAll().keySet())if(k.matches("ecoAllow\\.[A-Za-z0-9_.]+")&&prefs.getBoolean(k,false))names.append(k.substring(9)).append("\n");
             String prep="cd "+OWN+" || exit 60\numask 077\napk="+quote(getApplicationInfo().sourceDir)+"\n"+
-                "for f in master.sh aod.sh doze.sh adaptive.sh super.sh guard.sh power.sh;do /data/adb/ksu/bin/busybox unzip -p \"$apk\" assets/$f > \"$f.part\" && [ -s \"$f.part\" ] && mv \"$f.part\" \"$f\" || exit 65;done\n"+
+                "for f in master.sh brightness.sh aod.sh doze.sh adaptive.sh super.sh guard.sh power.sh;do /data/adb/ksu/bin/busybox unzip -p \"$apk\" assets/$f > \"$f.part\" && [ -s \"$f.part\" ] && mv \"$f.part\" \"$f\" || exit 65;done\n"+
                 "awk '/^#__ECO_GUARD__/{while ((getline s < \"guard.sh\")>0) print s;next}{print}' power.sh >masterpower.sh || exit 65\n"+
                 "cat >master.allow <<'ECO_END'\n"+names+"ECO_END\nexport apk\nexec sh master.sh "+content;
-            return su(prep,null);
+            String result=su(prep,null);
+            if(content.equals("on"))startHealth();
+            DarkService.prefs(this).edit().putBoolean("paused",content.equals("off")).apply();
+            DarkService.sync(this);
+            return result;
         }
         if(op.equals("aod")&&content.matches("read|on|off|restore|preset|save ([01][0-9]|2[0-3]):[0-5][0-9] ([01][0-9]|2[0-3]):[0-5][0-9] [1-3]"))return aodCommand(content);
         if(op.equals("sleepMode")&&content.matches("read|set [012] [0-9]{2,4}")){
@@ -202,8 +245,10 @@ public final class MainActivity extends Activity {
             return state.startsWith("\n")?state:java.util.Locale.getDefault().toLanguageTag()+":"+state;
         }
         if(op.equals("restorePreset")&&hash.matches("[0-9a-f]{64}")){
-            return su(prefix+"umask 077\nexport apk="+quote(getApplicationInfo().sourceDir)+"\n"+
-                "set -- restore "+hash+"\n"+asset("first-run.sh"),null);
+            String result=screenPreset(su(prefix+"umask 077\nexport apk="+quote(getApplicationInfo().sourceDir)+"\n"+
+                "set -- restore "+hash+"\n"+asset("first-run.sh"),null));
+            DarkService.sync(this);
+            return result;
         }
         if(op.equals("list"))return su(prefix+"sh sync-apps.sh list",null);
         if(op.equals("read"))return su(prefix+"sha256sum exceptions.conf && cat exceptions.conf",null);
@@ -458,8 +503,55 @@ public final class MainActivity extends Activity {
         }catch(Exception e){toast("无法读取选项，请刷新");}
     }
 
+    String dark(String cmd)throws Exception{
+        android.content.SharedPreferences p=DarkService.prefs(this);
+        String listKey=p.getBoolean("expanded",true)?"excluded":"apps";
+        if(cmd.matches("(on|bar|expanded) [01]")){
+            String key=cmd.split(" ")[0];
+            boolean flag=cmd.endsWith("1");
+            if(key.equals("on"))p.edit().putBoolean("restore",!flag).putBoolean("paused",false).apply();
+            p.edit().putBoolean(key,flag).apply();
+            if(key.equals("expanded"))listKey=flag?"excluded":"apps";
+            DarkService.sync(this);
+        }else if(cmd.matches("(add|remove) [a-zA-Z0-9_.]+")&&cmd.substring(cmd.indexOf(" ")+1).matches("[a-zA-Z0-9_.]+")){
+            java.util.Set<String> saved=new java.util.HashSet<>(p.getStringSet(listKey,java.util.Collections.emptySet()));
+            if(cmd.startsWith("add ")&&listKey.equals("excluded")&&!DarkLists.thirdParty(this,cmd.substring(4)))throw new Failure(66);
+            if(cmd.startsWith("add "))saved.add(cmd.substring(4));else saved.remove(cmd.substring(7));
+            p.edit().putStringSet(listKey,saved).apply();DarkService.sync(this);
+        }else if(cmd.equals("permission")){
+            runOnUiThread(()->{
+                try{startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));}
+                catch(Exception e){toast("请在系统设置中允许 EcoCore 显示在其他应用上层");}
+            });
+        }else if(!cmd.equals("read"))throw new Failure(66);
+        JSONObject result=new JSONObject();
+        result.put("expanded",p.getBoolean("expanded",true));
+        result.put("on",p.getBoolean("on",false)).put("bar",p.getBoolean("bar",true))
+              .put("overlay",android.provider.Settings.canDrawOverlays(this)).put("state",DarkService.status)
+              .put("night",(getResources().getConfiguration().uiMode&48)==32).put("supported",Build.VERSION.SDK_INT>=37);
+        JSONArray apps=new JSONArray();
+        for(String pkg:new java.util.TreeSet<>(p.getStringSet(listKey,java.util.Collections.emptySet()))){
+            if(listKey.equals("excluded")&&!DarkLists.thirdParty(this,pkg))continue;
+            String name=pkg;
+            try{name=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception ignored){}
+            apps.put(new JSONObject().put("pkg",pkg).put("name",name));
+        }
+        JSONArray choices=new JSONArray();
+        android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+        java.util.Set<String> seen=new java.util.HashSet<>(p.getStringSet(listKey,java.util.Collections.emptySet()));
+        for(ResolveInfo item:getPackageManager().queryIntentActivities(intent,0)){
+            String id=item.activityInfo.packageName;
+            if((listKey.equals("excluded")?(item.activityInfo.applicationInfo.flags&ApplicationInfo.FLAG_SYSTEM)==0:!id.equals(getPackageName()))&&seen.add(id))choices.put(new JSONObject().put("name",item.loadLabel(getPackageManager()).toString()).put("pkg",id));
+        }
+        if(listKey.equals("excluded")){
+            for(ApplicationInfo app:getPackageManager().getInstalledApplications(0)){
+                if((app.flags&ApplicationInfo.FLAG_SYSTEM)==0&&seen.add(app.packageName))choices.put(new JSONObject().put("name",app.loadLabel(getPackageManager()).toString()).put("pkg",app.packageName));
+            }
+        }
+        return result.put("choices",choices).put("apps",apps).toString();
+    }
     private UpdateCheck updates;
-    @Override protected void onResume(){super.onResume();updates.resume();}
+    @Override protected void onResume(){super.onResume();updates.resume();if(view!=null)view.evaluateJavascript("if(typeof loadDark==='function' && document.getElementById('darkCard')?.offsetWidth)loadDark()",null);}
     @Override protected void onPause(){updates.pause();super.onPause();}
     final class Bridge {
         @JavascriptInterface public void checkUpdates(){runOnUiThread(()->updates.check(true));}
@@ -496,9 +588,12 @@ public final class MainActivity extends Activity {
             return labels.toString();
         }
         @JavascriptInterface public void request(int id,String op,String data,String hash){
-            worker.execute(()->{
+            boolean local=op.equals("threadLabels")||op.equals("cacheRead")||op.equals("cacheWrite")
+                    ||op.equals("paneCacheRead")||op.equals("paneCacheWrite")
+                    ||op.equals("powerCacheRead")||op.equals("powerCacheWrite");
+            (local?localIO:worker).execute(()->{
                 int status=0;String out="";
-                try{out=call(op,data,hash);}catch(Failure e){status=e.code;}catch(Exception e){status=60;}
+                try{out=op.equals("threadLabels")?labels(data):call(op,data,hash);}catch(Failure e){status=e.code;}catch(Exception e){status=60;}
                 String code="ecoReply("+id+","+status+","+JSONObject.quote(out)+")";
                 runOnUiThread(()->{if(!isDestroyed())view.evaluateJavascript(code,null);});
             });
@@ -507,5 +602,5 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){
         view.evaluateJavascript("(()=>{if(typeof restoring!=='undefined'&&restoring)return true;if(document.body.classList.contains('paused'))return false;if($('prefs').open){$('prefs').close();return true}if($('sheet').open){if(!busy)$('sheet').close();return true}if(busy)return true;if(dirty())return !confirm('退出并放弃未保存的修改？');if(!$('power').hidden){page(textMode);return true}if(!$('editor').hidden){page(false);return true}if(multi){$('multi').click();return true}return false})()",v->{if("false".equals(v))finish();});
     }
-    @Override protected void onDestroy(){updates.destroy();worker.shutdown();view.removeJavascriptInterface("Eco");view.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){updates.destroy();localIO.shutdown();worker.shutdown();view.removeJavascriptInterface("Eco");view.destroy();super.onDestroy();}
 }

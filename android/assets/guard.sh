@@ -34,12 +34,20 @@ ruoqing_conflict(){
  return 1
 }
 
+stateChange(){
+ [ "$previous" != "$1" ] || return 0
+ previous=$1
+ if [ "$1" = active ];then rm -f guard.pause;else echo "$1" >guard.pause;fi
+ echo "$(date +%s) $$ $1" >guard.status
+}
+previous=
+rm -f "watch.$$"
 pipe=watch.$$
 "$bb" mkfifo "$pipe" || exit 1
 exec 5<>"$pipe"
-"$bb" inotifyd - "$p0:w" "$p6:w" "$gpu/max_pwrlevel:w" "$gpu/min_pwrlevel:w" "$gpu/default_pwrlevel:w" >&5 &
+"$bb" inotifyd - "$p0:w" "$p6:w" "$gpu/max_pwrlevel:w" "$gpu/min_pwrlevel:w" "$gpu/default_pwrlevel:w" >&5 3>&- 5>&- &
 watcher=$!
-trap 'kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null; rm -f "$pipe" guard.pid' EXIT
+trap 'stateChange stopped;kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null; rm -f "$pipe" guard.pid' EXIT
 trap 'exit 0' TERM INT
 echo "$$" > guard.pid
 count=0
@@ -55,7 +63,13 @@ while :;do
  if [ ! -f changing ];then
   read -r id oa ob og ol od x y z low < applied || exit 0
   [ "$id" = "$boot" ] && [ "$x" -gt 0 ] && [ "$y" -gt 0 ] || exit 0
-  if ruoqing_conflict;then exit 0;fi
+  [ ! -e /data/adb/ecocore-apk/disable ] || exit 0
+  if ruoqing_conflict;then
+   stateChange "paused-$rqReason"
+   sleep 5
+   continue
+  fi
+  stateChange active
   [ -d /data/user/0/io.github.xyzhuang.ecocore ] || exit 0
   if [ "$lastx" != "$x/$y/$z/$low" ];then
    lastx="$x/$y/$z/$low"

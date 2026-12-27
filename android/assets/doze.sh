@@ -69,6 +69,12 @@ if [ "$1" = worker ];then
  exit 0
 fi
 prefs
+if [ "$1" = revive ];then
+ if [ "$mode" = 2 ] && [ ! -e disable ] && ! alive;then
+  nohup "$bb" setsid "$bb" flock -n doze.lock sh /data/adb/ecocore-apk/doze.sh worker </dev/null >/dev/null 2>&1 &
+ fi
+ exit 0
+fi
 if [ "$1" = set ];then
  case "$2" in 0|1|2) ;;*)exit 72;;esac
  case "$3" in ''|*[!0-9]*)exit 72;;esac

@@ -72,6 +72,10 @@ from aod24 import aod24
 h=aod24(h)
 from conflict_ui import conflict_ui
 h=conflict_ui(h)
+from screen_ui import screen_ui
+h=screen_ui(h)
+from fast_ui import fast_ui
+h=fast_ui(h)
 Path('assets/home.html').write_text(h,encoding='utf8',newline='\n')
 Path('check.js').write_text(h.split('<script>')[1].split('</script>')[0],encoding='utf8')
 

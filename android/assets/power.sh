@@ -112,6 +112,13 @@ pressureStart(){
  sleep .4
  pressureAlive
 }
+if [ "$1" = recover ];then
+ [ "$x" -gt 0 ] && [ "$y" -gt 0 ] && [ ! -e changing ] && [ ! -e /data/adb/ecocore-apk/disable ] || exit 0
+ guardAlive || guardStart
+ guardAlive || exit 81
+ if [ "$running" = 0 ] && [ ! -e guard.pause ];then pressureStart || exit 81;fi
+ exit 0
+fi
 if [ "$1" = resume ];then
  pressureStart || exit 81
  exit 0

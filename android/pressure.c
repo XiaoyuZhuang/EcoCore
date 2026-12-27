@@ -29,6 +29,7 @@ static int number(const char *path){
     return readstr(path,s,sizeof s)?-1:atoi(s);
 }
 static int ceiling(int value){
+    if(!access("guard.pause",F_OK))return 0;
     int fd=open(CPU "scaling_max_freq",O_WRONLY);
     if(fd<0)return -1;
     char s[32];
@@ -97,6 +98,10 @@ int main(int argc,char **argv){
     while(!stop){
         if(access("/data/user/0/io.github.xyzhuang.ecocore",F_OK)==-1||
            !access(OWN "disable",F_OK)||!access("changing",F_OK))break;
+        if(!access("guard.pause",F_OK)){
+            last=0;smoothed=-1;since=0;memset(prev,0,sizeof prev);
+            prctl(PR_SET_NAME,"eco:paused");sleep(2);continue;
+        }
         if(readstr(PANEL,s,sizeof s))break;
         if(strncmp(s,"On",2)||!access(OWN "low.a",F_OK)){
             if(last&&access(OWN "low.a",F_OK)&&number(CPU "scaling_max_freq")==last&&ceiling(max))break;

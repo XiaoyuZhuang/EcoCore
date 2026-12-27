@@ -13,9 +13,9 @@ valid_time(){
  return 1
 }
 # aod.conf: "START END MASK"; mask bit0 = aod_display_mode, bit1 = aod_switch.
-# Missing or invalid file uses the built-in default 23:00-09:00 with both keys.
+# Missing or invalid file uses the built-in default 23:00-09:00 with display mode only.
 load_conf(){
- start=23:00; end=09:00; mask=3
+ start=23:00; end=09:00; mask=1
  if [ -f aod.conf ];then
   read -r a b c <aod.conf 2>/dev/null
   if valid_time "${a:-}" && valid_time "${b:-}" && [ "$a" != "$b" ];then
