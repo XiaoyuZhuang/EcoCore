@@ -11,7 +11,7 @@ def screen_ui(h):
     sub('M6 3h12v18H6zM3 12h6l2-4 3 8 2-4h5"/></svg>动态</button>',
         'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2ZM10 18h4"/></svg>屏幕</button>')
     sub('动态策略 · ', '刷新率 · ')
-    sub('动态刷新率、待机、夜间 AOD', '动态刷新率、自动亮度调暗（60%）、增强深色（Android 17 及以上，关闭悬浮球）、待机、夜间 AOD')
+    sub('动态刷新率、待机、夜间 AOD', '动态刷新率、自动亮度调暗（60%）、增强深色（Android 17 及以上，关闭贴边竖条）、待机、夜间 AOD')
     sub('<div class="panel" id="dynamicPane">', '<div id="dynamicPane"><div class="panel">')
     sub('<div id="standbyPane">', '''<section class="panel" id="dimCard" inert>
  <label class="adjust" for="dimOn"><h3>自动亮度曲线</h3><input type="checkbox" id="dimOn"></label>
@@ -36,10 +36,10 @@ def screen_ui(h):
  <label class="adjust" for="forceOn"><h3>强制深色</h3><input type="checkbox" id="forceOn"></label>
  <p class="hint" id="forceStatus" role="status">正在读取…</p>
  <label class="adjust"><span>Android 17 增强深色<small>仅第三方应用默认开启，系统应用保持原样。显示异常时可单独排除。关闭此项改用标准深色。</small></span><input type="checkbox" id="expandedDark"></label>
- <label class="adjust" for="edgeOn"><span>悬浮球<small>太阳表示应用默认，月亮表示已选强制深色。拖动可换边，闲置 6 秒收为竖条。</small></span><input type="checkbox" id="edgeOn"></label>
+ <label class="adjust" for="edgeOn"><span>贴边竖条<small>黄色表示应用默认，蓝色表示强制深色。上下拖动调整位置，拖过屏幕中线换边。</small></span><input type="checkbox" id="edgeOn"></label>
  <button id="edgeGrant" type="button" hidden>允许显示在其他应用上层</button>
  <details id="forceList"><summary><span id="forceTitle">已排除应用</span> · <span id="forceCount">0</span></summary><div id="forceApps"></div><div class="adjust"><select id="forcePick" aria-label="选择应用" style="width:68%;min-width:0"></select><button id="forceAdd" type="button">添加</button></div></details>
- <p class="hint">在系统深色模式下生效。点按切换并记住当前应用。关闭悬浮球后，已保存的规则仍然生效。增强模式会接管系统深色名单，卸载前请先关闭强制深色以恢复原设置。部分图片或文字可能变色。</p>
+ <p class="hint">在系统深色模式下生效。点按切换并记住当前应用。关闭贴边竖条后，已保存的规则仍然生效。增强模式会接管系统深色名单，卸载前请先关闭强制深色以恢复原设置。部分图片或文字可能变色。</p>
  </section></div>
  <div id="standbyPane">''')
     sub('</head>', '''<style>''' + editor('css') + '''
@@ -86,7 +86,7 @@ async function loadDark(cmd='read'){
   $('forceStatus').textContent=!v.supported?'此版本需要 Android 17 的窗口刷新接口':!v.on?'已关闭 · 保留应用选择':!v.night?'请先开启系统深色模式':v.bar&&!v.overlay?'请授予悬浮窗权限，返回后打开要适配的应用':v.state||'正在启动，若未生效请重新开启';
   $('forceCount').textContent=v.apps.length;
   const list=$('forceApps');list.replaceChildren();
-  if(!v.apps.length)list.textContent=v.expanded?'暂无手动排除。点按月亮可恢复当前应用原色。':'打开要适配的应用，点一下屏幕旁的小球或竖条。';
+  if(!v.apps.length)list.textContent=v.expanded?'暂无手动排除。点按蓝色竖条可恢复当前应用原色。':'打开要适配的应用，点一下屏幕旁的竖条。';
   for(const item of v.apps){
    const row=document.createElement('div'),label=document.createElement('span'),b=document.createElement('button');
    row.className='adjust';label.textContent=item.name;const sub=document.createElement('small');sub.textContent=item.pkg;label.append(sub);b.textContent=v.expanded?'重新开启':'移除';b.type='button';

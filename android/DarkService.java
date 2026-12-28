@@ -25,7 +25,7 @@ public final class DarkService extends Service {
     SharedPreferences p;
     WindowManager wm;
     WindowManager.LayoutParams lp;
-    Orb strip;
+    EdgeStrip strip;
     String home="",active="",previous="";
     volatile boolean closed,busy;
     String failed="";
@@ -241,14 +241,14 @@ boolean enhanced(){return p.getBoolean("expanded",true);}
             disconnect();ui.post(()->{display("");stopSelf();});
         }finally{if(!expected.isEmpty()){busy=false;ui.post(()->{if(strip!=null)strip.state();});}}
     }
-final class Orb extends View {
+final class EdgeStrip extends View {
         final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
-        boolean compact,moon,right,warning;
+        boolean moon,right,warning;
         void warn(){
             warning=true;invalidate();
             postDelayed(()->{warning=false;invalidate();},2200);
         }
-        Orb(){super(DarkService.this);setForceDarkAllowed(false);}
+        EdgeStrip(){super(DarkService.this);setForceDarkAllowed(false);}
         void state(){
             moon=enhanced()?!p.getStringSet("excluded",Collections.emptySet()).contains(visible):
                     p.getStringSet("apps",Collections.emptySet()).contains(visible);
@@ -260,30 +260,11 @@ final class Orb extends View {
         @Override protected void onDraw(Canvas c){
             float d=getResources().getDisplayMetrics().density;
             c.save();c.scale(d,d);
-            int base=moon?0xff202c52:0xfffff7de, accent=moon?0xffb4d6ff:0xffce6700;
-            if(compact){
-                float x=right?11:3;
-                fill(0xff24334b);c.drawRoundRect(x,3,x+8,43,4,4,ink);
-                rim(0xeaffffff,1);c.drawRoundRect(x,3,x+8,43,4,4,ink);
-                fill(moon?0xff93c8ff:0xffffbf49);c.drawRoundRect(x+2,9,x+6,37,2,2,ink);
-            }else{
-                fill(0x45081126);c.drawCircle(23,24,22,ink);
-                fill(base);c.drawCircle(23,23,20,ink);
-                rim(moon?0xffd9e9ff:0xff805421,1.3f);c.drawCircle(23,23,19.5f,ink);
-                fill(accent);
-                if(moon){
-                    c.drawCircle(22,23,11,ink);fill(base);c.drawCircle(27,19,10,ink);
-                    fill(accent);c.drawCircle(30,16,1.7f,ink);c.drawCircle(26,21,1.1f,ink);
-                }else{
-                    c.drawCircle(23,23,6.4f,ink);rim(accent,2.3f);ink.setStrokeCap(Paint.Cap.ROUND);
-                    for(int i=0;i<8;i++){c.drawLine(23,10,23,13.1f,ink);c.rotate(45,23,23);}
-                }
-                if(warning){
-                    fill(0xffca3232);c.drawCircle(37,10,8,ink);
-                    fill(Color.WHITE);ink.setTextSize(13);ink.setFakeBoldText(true);c.drawText("!",35,14,ink);
-                }
-                if(busy){rim(0xff16b894,3);c.drawCircle(23,23,21,ink);}
-            }
+            float x=right?11:3;
+            fill(0xff24334b);c.drawRoundRect(x,3,x+8,43,4,4,ink);
+            rim(warning?0xffff5353:0xeaffffff,1);c.drawRoundRect(x,3,x+8,43,4,4,ink);
+            fill(moon?0xff93c8ff:0xffffbf49);
+            c.drawRoundRect(x+2,9,x+6,37,2,2,ink);
             c.restore();
         }
         void acknowledge(){
@@ -295,12 +276,12 @@ final class Orb extends View {
         if(closed||!awake())pkg="";
         visible=pkg;
         if(pkg.isEmpty()){
-            if(strip!=null){strip.removeCallbacks(dock);wm.removeViewImmediate(strip);strip=null;}
+            if(strip!=null){wm.removeViewImmediate(strip);strip=null;}
             return;
         }
-        if(strip!=null){layoutOrb(false);return;}
-        strip=new Orb();
-        lp=new WindowManager.LayoutParams(dp(46),dp(46),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        if(strip!=null){layoutStrip();return;}
+        strip=new EdgeStrip();
+        lp=new WindowManager.LayoutParams(dp(22),dp(46),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT);
         lp.gravity=Gravity.TOP|Gravity.LEFT;
@@ -308,62 +289,59 @@ final class Orb extends View {
         strip.setOnClickListener(v->{
             if(busy||closed||visible.isEmpty())return;
             busy=true;strip.warning=false;String target=visible;
-            layoutOrb(false);
+            layoutStrip();
             jobs.execute(()->tick(true,target));
         });
         strip.setOnTouchListener(new View.OnTouchListener(){
-            float x,y;int left,top;boolean drag;
+            float x,y;int top;boolean drag;
             String target;
             public boolean onTouch(View v,MotionEvent e){
                 float dx=e.getRawX()-x,dy=e.getRawY()-y;
                 switch(e.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
-                        x=e.getRawX();y=e.getRawY();left=lp.x;top=lp.y;drag=false;target=visible;
-                        v.removeCallbacks(dock);v.setAlpha(.76f);break;
+                        x=e.getRawX();y=e.getRawY();top=lp.y;drag=false;target=visible;
+                        v.setAlpha(.76f);break;
                     case MotionEvent.ACTION_MOVE:
                         if(!drag&&Math.hypot(dx,dy)>ViewConfiguration.get(v.getContext()).getScaledTouchSlop()){
                             drag=true;
-                            if(strip.compact){
-                                strip.compact=false;lp.width=dp(46);left=(int)x-lp.width/2;strip.invalidate();
-                            }
                         }
-                        if(drag){lp.x=clamp(left+(int)dx,width());lp.y=clamp(top+(int)dy,height());wm.updateViewLayout(v,lp);}
+                        if(drag){
+                            strip.right=e.getRawX()>=getResources().getDisplayMetrics().widthPixels/2f;
+                            lp.x=strip.right?width():0;
+                            lp.y=clamp(top+(int)dy,height());
+                            strip.invalidate();wm.updateViewLayout(v,lp);
+                        }
                         break;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         v.setAlpha(1);
-                        if(drag){
+                        if(drag&&e.getActionMasked()==MotionEvent.ACTION_UP){
                             p.edit().putBoolean("right",lp.x>width()/2).putFloat("y",Math.min(1f,(float)lp.y/height())).apply();
-                            layoutOrb(false);
+                            layoutStrip();
                         }else if(e.getEventTime()-e.getDownTime()<ViewConfiguration.getLongPressTimeout()&&target.equals(visible)&&e.getActionMasked()==MotionEvent.ACTION_UP)v.performClick();
-                        else layoutOrb(false);
+                        else layoutStrip();
                         break;
                 }
                 return true;
             }
         });
-        try{layoutOrb(false);wm.addView(strip,lp);}
-        catch(Exception e){strip.removeCallbacks(dock);strip=null;visible="";status="请允许显示在其他应用上层";android.util.Log.e("EcoDark","overlay",e);}
+        try{layoutStrip();wm.addView(strip,lp);}
+        catch(Exception e){strip=null;visible="";status="请允许显示在其他应用上层";android.util.Log.e("EcoDark","overlay",e);}
     }
     int clamp(int n,int max){return Math.max(0,Math.min(n,max));}
     int width(){return Math.max(1,getResources().getDisplayMetrics().widthPixels-lp.width);}
     int height(){return Math.max(1,getResources().getDisplayMetrics().heightPixels-lp.height-dp(72));}
-    void layoutOrb(boolean small){
+    void layoutStrip(){
         if(strip==null)return;
-        strip.removeCallbacks(dock);
-        strip.compact=small;strip.right=p.getBoolean("right",true);
-        lp.width=dp(small?22:46);
-        int margin=small?0:dp(10);
-        lp.x=strip.right?width()-margin:margin;
+        strip.right=p.getBoolean("right",true);
+        lp.x=strip.right?width():0;
         lp.y=Math.round(p.getFloat("y",.31f)*height());
         strip.state();strip.setAlpha(1f);
         if(strip.isAttachedToWindow())wm.updateViewLayout(strip,lp);
-        if(!small)strip.postDelayed(dock,6000);
     }
-    final Runnable dock=()->layoutOrb(true);
     public void onConfigurationChanged(Configuration c){
         super.onConfigurationChanged(c);
-        layoutOrb(false);
+        layoutStrip();
     }
 
     public void onDestroy(){
