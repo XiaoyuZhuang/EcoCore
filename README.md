@@ -6,6 +6,31 @@
 
 > **安装前请确认**　需要 ARM64、Android 10 及以上、Root 和 KernelSU BusyBox。主要适配荣耀 WIN（AAP-AN00，SM8850）。荣耀 WIN RT 和其他机型尚未实测。分应用缩放依赖系统兼容性接口，增强深色需要 Android 17 及以上。
 
+## 界面预览
+
+荣耀 WIN 实机截图，点击图片可查看原图。图中参数为拍摄时的设置，可能与安装预设不同。
+
+| 性能压制 | 线程分配 | 亮度调节 |
+| :---: | :---: | :---: |
+| [![性能压制界面](docs/screenshots/performance.jpg)](docs/screenshots/performance.jpg) | [![线程分配界面](docs/screenshots/threads.jpg)](docs/screenshots/threads.jpg) | [![亮度调节界面](docs/screenshots/brightness.jpg)](docs/screenshots/brightness.jpg) |
+
+<details>
+<summary>展开查看其余 9 张截图 · 限频、后台、屏幕与待机</summary>
+
+| 整机限频 | 触摸响应 | 后台策略 |
+| :---: | :---: | :---: |
+| [![整机限频界面](docs/screenshots/limits.jpg)](docs/screenshots/limits.jpg) | [![触摸响应界面](docs/screenshots/touch.jpg)](docs/screenshots/touch.jpg) | [![后台策略界面](docs/screenshots/background.jpg)](docs/screenshots/background.jpg) |
+
+| 动态刷新率 | 渲染分辨率 | 强制深色 |
+| :---: | :---: | :---: |
+| [![动态刷新率界面](docs/screenshots/refresh.jpg)](docs/screenshots/refresh.jpg) | [![渲染分辨率界面](docs/screenshots/resolution.jpg)](docs/screenshots/resolution.jpg) | [![强制深色界面](docs/screenshots/dark.jpg)](docs/screenshots/dark.jpg) |
+
+| 息屏显示 | 息屏限频 | Doze 待机 |
+| :---: | :---: | :---: |
+| [![息屏显示界面](docs/screenshots/aod.jpg)](docs/screenshots/aod.jpg) | [![息屏限频界面](docs/screenshots/screen-off.jpg)](docs/screenshots/screen-off.jpg) | [![Doze 待机界面](docs/screenshots/doze.jpg)](docs/screenshots/doze.jpg) |
+
+</details>
+
 ## 五个页面，分别能调什么？
 
 | 页面 | 可以做什么 |
