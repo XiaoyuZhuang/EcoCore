@@ -39,7 +39,7 @@ def screen_ui(h):
  <label class="adjust" for="edgeOn"><span>贴边竖条<small>黄色表示应用默认，蓝色表示强制深色。上下拖动调整位置，拖过屏幕中线换边。</small></span><input type="checkbox" id="edgeOn"></label>
  <button id="edgeGrant" type="button" hidden>允许显示在其他应用上层</button>
  <details id="forceList"><summary><span id="forceTitle">已排除应用</span> · <span id="forceCount">0</span></summary><div id="forceApps"></div><div class="adjust"><select id="forcePick" aria-label="选择应用" style="width:68%;min-width:0"></select><button id="forceAdd" type="button">添加</button></div></details>
- <p class="hint">在系统深色模式下生效。点按切换并记住当前应用。关闭贴边竖条后，已保存的规则仍然生效。增强模式会接管系统深色名单，卸载前请先关闭强制深色以恢复原设置。部分图片或文字可能变色。</p>
+ <p class="hint">在系统深色模式下生效。点按切换并记住当前应用。关闭贴边竖条后，已保存的规则仍然生效。EcoCore 始终排除在强制深色之外。增强模式会接管系统深色名单，卸载前请先关闭强制深色以恢复原设置。部分图片或文字可能变色。</p>
  </section></div>
  <div id="standbyPane">''')
     sub('</head>', '''<style>''' + editor('css') + '''

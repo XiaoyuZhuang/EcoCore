@@ -41,13 +41,72 @@ stateChange(){
  echo "$(date +%s) $$ $1" >guard.status
 }
 previous=
+# monitorExceptionsV41
+ writeStart() (
+  case "$1" in "$L"|"$D") ;; *)exit 1;;esac
+  [ "$(cat "$1")" != "$2" ] || exit 0
+  mode=$(stat -c %a "$1") || exit 1
+  if [ "$mode" = 444 ];then
+   [ "$(stat -c %u "$1")" = 0 ] || exit 1
+   node=$1
+   trap 'chmod 444 "$node" || exit 1' EXIT
+   trap 'exit 1' HUP INT TERM
+   chmod 644 "$node" || exit 1
+  fi
+  echo "$2" > "$1" || exit 1
+  [ "$(cat "$1")" = "$2" ] || exit 1
+ )
+# EcoCore foreground exceptions. Only start the task observer with a non-empty list.
+own=/data/adb/ecocore-apk
+observer=
+bypass=0
+lastSeen=0
+retry=0
+stopObserver(){
+ if [ -n "$observer" ];then
+  kill "$observer" 2>/dev/null
+ fi
+ observer=
+ bypass=0
+}
+observe(){
+ if [ ! -s "$own/freq.exempt" ];then stopObserver;retry=0;return;fi
+ read -r elapsed unused </proc/uptime
+ now=${elapsed%%.*}
+ if [ -n "$observer" ];then
+  case "$event" in
+   "freq:$observer:1") bypass=1;lastSeen=$now;;
+   "freq:$observer:0") bypass=0;lastSeen=$now;;
+   freqReload) stopObserver;retry=0;;
+  esac
+ fi
+ if [ -n "$observer" ] && { ! kill -0 "$observer" 2>/dev/null || [ $((now-lastSeen)) -gt 14 ]; };then stopObserver;fi
+ if [ -z "$observer" ] && [ "$now" -ge "$retry" ];then
+  retry=$((now+10))
+  read -r baseapk <"$own/health.apk" || return
+  [ -r "$baseapk" ] || return
+  CLASSPATH="$baseapk" app_process /system/bin io.github.xyzhuang.ecocore.DarkWorker freq "$$" </dev/null >&5 2>/dev/null 3>&- 5>&- &
+  observer=$!
+  lastSeen=$now
+ fi
+}
+releaseCaps(){
+ [ ! -e changing ] || return 1
+ echo "$oa" >"$p0" && echo "$ob" >"$p6" || return 1
+ if [ "$z" != 0 ];then echo "$og" >"$gpu/max_pwrlevel" || return 1;fi
+ if [ "$low" != 0 ];then writeStart "$L" "$ol" && writeStart "$D" "$od" || return 1;fi
+}
+L=$gpu/min_pwrlevel
+D=$gpu/default_pwrlevel
+event=
+
 rm -f "watch.$$"
 pipe=watch.$$
 "$bb" mkfifo "$pipe" || exit 1
 exec 5<>"$pipe"
 "$bb" inotifyd - "$p0:w" "$p6:w" "$gpu/max_pwrlevel:w" "$gpu/min_pwrlevel:w" "$gpu/default_pwrlevel:w" >&5 3>&- 5>&- &
 watcher=$!
-trap 'stateChange stopped;kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null; rm -f "$pipe" guard.pid' EXIT
+trap 'stopObserver;stateChange stopped;kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null; rm -f "$pipe" guard.pid' EXIT
 trap 'exit 0' TERM INT
 echo "$$" > guard.pid
 count=0
@@ -69,6 +128,16 @@ while :;do
    sleep 5
    continue
   fi
+  observe
+  event=
+  if [ "$bypass" = 1 ] && [ "$(cat /sys/class/drm/card0-DSI-1/dpms)" = On ] && [ ! -e "$own/low.a" ] && [ ! -e "$own/low.b" ] && [ ! -e "$own/low.g" ];then
+   if [ "$previous" != exempt ];then
+    stateChange exempt
+    if ! releaseCaps;then stateChange retry;fi
+   fi
+   read -t 2 -r event <&5 || event=
+   continue
+  fi
   stateChange active
   [ -d /data/user/0/io.github.xyzhuang.ecocore ] || exit 0
   if [ "$lastx" != "$x/$y/$z/$low" ];then
@@ -88,7 +157,7 @@ while :;do
    if [ "$low" = 1 ];then startLevel=17;fi
    for node in "$gpu/min_pwrlevel" "$gpu/default_pwrlevel";do
     read -r cur < "$node"
-    if [ "$cur" -lt "$startLevel" ] && [ ! -e changing ];then echo "$startLevel" > "$node" && count=$((count+1));fi
+    if [ "$cur" -lt "$startLevel" ] && [ ! -e changing ];then writeStart "$node" "$startLevel" && count=$((count+1));fi
    done
   fi
   if [ "$count" -gt 0 ];then

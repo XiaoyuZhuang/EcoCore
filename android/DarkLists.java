@@ -55,6 +55,7 @@ public final class DarkLists extends BroadcastReceiver {
         Set<String> installed=packages("-3"),system=packages("-s");
         if(!system.contains("android")||!installed.contains("io.github.xyzhuang.ecocore"))throw new IOException();
         excluded.retainAll(installed);
+        excluded.add("io.github.xyzhuang.ecocore");
         // Unspecified packages can still be darkened by Android's expanded theme.
         excluded.addAll(system);
         installed.removeAll(excluded);

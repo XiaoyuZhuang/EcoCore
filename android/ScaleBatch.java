@@ -13,7 +13,7 @@ final class ScaleBatch {
   Set<String> targets=new TreeSet<>();
   for(ApplicationInfo app:c.getPackageManager().getInstalledApplications(0))
    if((app.flags&ApplicationInfo.FLAG_SYSTEM)==0&&app.packageName.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))targets.add(app.packageName);
-  if(!targets.contains(c.getPackageName()))throw new IOException();
+  if(!targets.remove(c.getPackageName()))throw new IOException();
   return targets;
  }
  static Map<String,Set<String>> snapshot()throws Exception{
@@ -33,6 +33,20 @@ final class ScaleBatch {
    }
   }
   return out;
+ }
+ static synchronized void protectSelf(Context c)throws Exception{
+  if(android.os.Build.VERSION.SDK_INT<33)return;
+  SharedPreferences p=prefs(c);
+  if(p.getBoolean("selfProtected42",false))return;
+  String id=c.getPackageName();
+  Set<String> rules=snapshot().getOrDefault(id,Collections.emptySet());
+  if(!rules.isEmpty()){
+   StringBuilder reset=new StringBuilder("set -e\n");
+   for(String k:rules)reset.append("am compat reset --no-kill "+k+" "+id+"\n");
+   RenderScale.run(reset.toString());
+   if(snapshot().containsKey(id))throw new IOException();
+  }
+  p.edit().putBoolean("selfProtected42",true).apply();
  }
  static Set<Integer> running()throws Exception{
   Set<Integer> ids=new HashSet<>();

@@ -42,7 +42,7 @@ def batch_ui(h):
     h=h.replace('<script>',"""<dialog id="batchConfirm" aria-labelledby="batchTitle">
 <h3 id="batchTitle"></h3>
 <div class="summary37"><span>全部第三方应用</span><strong id="batchPercent"></strong></div>
-<p>包括 EcoCore。将覆盖单独设置，并作为新应用的默认比例。系统应用不受影响。</p>
+<p>将覆盖单独设置，并作为新应用的默认比例。系统应用和 EcoCore 不参与缩放。</p>
 <p id="batchEffect"></p><p id="batchRisk" hidden>将先强停再打开。未保存内容可能丢失，通话和下载可能中断。重启后请检查重要消息。</p>
 <div id="runTools" hidden><span id="runCount"></span><button id="markAll"></button></div><div id="runList"></div>
 <div class="actions37"><button id="batchCancel" autofocus>取消</button><button id="batchYes"></button></div></dialog>
@@ -52,7 +52,7 @@ def batch_ui(h):
     h=h.replace('<label class="adjust"><span>第三方应用</span>',"""<label class="adjust"><span>全部第三方应用<small id="bulkDefault">默认 55%</small></span><select id="bulkLevel"></select></label>
 <label class="adjust" for="closeBatch"><span>设置后重启选中的应用<small>仅重启勾选的运行中应用。会依次打开应用，再返回 EcoCore。</small></span><input type="checkbox" id="closeBatch" checked></label>
 <div id="bulkActions"><button class="primary" id="bulkSave">全部应用</button><button id="bulkReset">全部恢复 100%</button></div>
-<button id="lastReport">查看上次重启结果</button><p class="hint" id="bulkInfo">批量设置会覆盖单独档位，并作为新应用下次连接时的默认值。系统应用除外。</p>
+<button id="lastReport">查看上次重启结果</button><p class="hint" id="bulkInfo">批量设置会覆盖单独档位，并作为新应用下次连接时的默认值。系统应用和 EcoCore 除外。</p>
 <div class="adjust"><span>单独调整</span><button class="appOpen" id="scaleOpen">选择应用 ›</button></div>
 <label hidden style="display:none"><span>第三方应用</span>""")
     h=h.replace('<select id="forcePick"','<button class="appOpen" id="darkOpen">选择应用 ›</button><select hidden id="forcePick"').replace('style="width:68%;min-width:0"','style="display:none"')

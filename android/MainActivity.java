@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         updates=new UpdateCheck(this);
         iconDir=new File(getCacheDir(),"icons");iconDir.mkdirs();
-        view=new WebView(this);
+        view=new WebView(this);view.setForceDarkAllowed(false);getWindow().getDecorView().setForceDarkAllowed(false);
         prefs=getSharedPreferences("display",MODE_PRIVATE);
         frame=new android.widget.FrameLayout(this);
         frame.addView(view,new android.widget.FrameLayout.LayoutParams(-1,-1));
@@ -171,6 +171,10 @@ public final class MainActivity extends Activity {
             String result=screenPreset(mode);mode=result.split("\n",2)[0];
             if(mode.equals("standalone")||mode.equals("off")||mode.equals("incomplete"))root=OWN;
             else throw new Failure(60);
+            if(root!=null)try{ScaleBatch.protectSelf(this);}catch(Exception ex){
+                android.util.Log.w("EcoScale","self reset",ex);
+                result+="\nEcoCore 自身缩放未能核对，请刷新";
+            }
             if(mode.equals("standalone")){
                 startHealth();
                 try { aodCommand("resume"); } catch(Exception ignored) {}
@@ -262,6 +266,42 @@ public final class MainActivity extends Activity {
             String body=asset("adaptive.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >adaptive.new <<'ECO_END'\n"+body+"\nECO_END\nmv adaptive.new adaptive.sh || exit 73\nexec sh adaptive.sh "+content,null);
         }
+if(op.equals("freqExcept")){
+            String base="cd "+OWN+" || exit 64\numask 077\nP=/data/adb/ecocore-power-v1\n";
+            if(!content.equals("read")){
+                String[] args=content.split(" ",2);
+                if(args.length!=2||!args[0].matches("add|remove")||!args[1].matches("[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+"))throw new Failure(72);
+                boolean add=args[0].equals("add");
+                if(add&&!RenderScale.valid(this,args[1]))throw new Failure(72);
+                startHealth();
+                base+="[ ! -e disable ] || exit 62\n"+
+                    "touch freq.exempt || exit 73\n"+
+                    "awk -v pkg='"+args[1]+"' '$0!=pkg && NF {print}' freq.exempt >freq.next || exit 73\n"+
+                    (add?"echo '"+args[1]+"' >>freq.next || exit 73\n":"")+
+                    "mv freq.next freq.exempt || exit 73\n"+
+                    "export apk="+quote(getApplicationInfo().sourceDir)+"\n"+
+                    "if [ -s $P/guard.pid ];then\n"+
+                    " read -r gp <$P/guard.pid\n"+
+                    " case $gp in ''|*[!0-9]*)exit 81;;esac\n"+
+                    " if [ -p $P/watch.$gp ] && grep -q 'monitorExceptionsV41' $P/guard.sh;then (exec 6<>$P/watch.$gp;echo freqReload >&6)\n"+
+                    " elif [ ! -e $P/changing ] && ps -p $gp -o ARGS | grep -Eq '^(/system/bin/)?sh /data/adb/ecocore-power-v1/guard[.]sh *$';then\n"+
+                    "  kill -TERM $gp || exit 81\n"+
+                    "  n=0;while kill -0 $gp 2>/dev/null && [ $n -lt 70 ];do sleep .1;n=$((n+1));done\n"+
+                    "  kill -0 $gp 2>/dev/null && exit 81\n"+
+                    " fi\nfi\n"+
+                    "if [ -s $P/applied ];then sh health.power recover || exit 81;fi\n";
+            }
+            String data=su(base+"if [ -f freq.exempt ];then cat freq.exempt;fi",null);
+            JSONArray out=new JSONArray();
+            for(String id:data.split("\n")){
+                if(!id.matches("[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+"))continue;
+                String label=id;
+                try{label=getPackageManager().getApplicationInfo(id,0).loadLabel(getPackageManager()).toString();}catch(Exception ignored){}
+                out.put(new JSONObject().put("id",id).put("name",label));
+            }
+            return out.toString();
+        }
+
         if(op.equals("power")&&content.matches("read|reset|apply [0-9]{6,7} [0-9]{6,7} [0-9]{1,4} (0|1|15|16) [0-3] [0-9]{6,7} [1-9][0-9]{2,4} [01]")){
             return su("apk="+quote(getApplicationInfo().sourceDir)+"\nset -- "+content+"\n"+asset("power.sh").replace("#__ECO_GUARD__",asset("guard.sh")),null);
         }
@@ -326,8 +366,8 @@ public final class MainActivity extends Activity {
     }
 
     final class Entry {
-        String pkg,title; boolean checked,fixed;
-        Entry(String p,String t,boolean c,boolean f){pkg=p;title=t;checked=c;fixed=f;}
+        String pkg,title,spell; boolean checked,fixed;
+        Entry(String p,String t,boolean c,boolean f){pkg=p;title=t;spell=AppSearch.keys(t);checked=c;fixed=f;}
         public String toString(){return title+(fixed?" · 已有豁免":"")+"\n"+pkg;}
     }
     java.util.Set<String> exemptions() throws Exception {
@@ -365,7 +405,7 @@ public final class MainActivity extends Activity {
         android.widget.LinearLayout layout=new android.widget.LinearLayout(ctx);
         layout.setOrientation(1);
         android.widget.EditText search=new android.widget.EditText(ctx);
-        search.setSingleLine();search.setHint("搜索名称或包名");
+        search.setSingleLine();search.setHint("搜索名称、拼音或包名");
         android.widget.ListView list=new android.widget.ListView(ctx);
         layout.addView(search,-1,-2);layout.addView(list,-1,(int)(getResources().getDisplayMetrics().heightPixels*.45));
         java.util.ArrayList<Entry> visible=new java.util.ArrayList<>(rows);
@@ -400,7 +440,7 @@ public final class MainActivity extends Activity {
             public void afterTextChanged(android.text.Editable s){
                 String q=s.toString().trim().toLowerCase(java.util.Locale.ROOT);
                 visible.clear();
-                for(Entry e:rows)if(e.toString().toLowerCase(java.util.Locale.ROOT).contains(q))visible.add(e);
+                for(Entry e:rows)if(e.toString().toLowerCase(java.util.Locale.ROOT).contains(q)||e.spell.contains(q))visible.add(e);
                 adapter.notifyDataSetChanged();
             }
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -545,6 +585,7 @@ public final class MainActivity extends Activity {
             DarkService.sync(this);
         }else if(cmd.matches("(add|remove) [a-zA-Z0-9_.]+")&&cmd.substring(cmd.indexOf(" ")+1).matches("[a-zA-Z0-9_.]+")){
             java.util.Set<String> saved=new java.util.HashSet<>(p.getStringSet(listKey,java.util.Collections.emptySet()));
+            if(cmd.substring(cmd.indexOf(" ")+1).equals(getPackageName()))throw new Failure(66);
             if(cmd.startsWith("add ")&&listKey.equals("excluded")&&!DarkLists.thirdParty(this,cmd.substring(4)))throw new Failure(66);
             if(cmd.startsWith("add "))saved.add(cmd.substring(4));else saved.remove(cmd.substring(7));
             p.edit().putStringSet(listKey,saved).apply();DarkService.sync(this);
@@ -562,7 +603,7 @@ public final class MainActivity extends Activity {
               .put("night",(getResources().getConfiguration().uiMode&48)==32).put("supported",Build.VERSION.SDK_INT>=37);
         JSONArray apps=new JSONArray();
         for(String pkg:new java.util.TreeSet<>(p.getStringSet(listKey,java.util.Collections.emptySet()))){
-            if(listKey.equals("excluded")&&!DarkLists.thirdParty(this,pkg))continue;
+            if(pkg.equals(getPackageName())||listKey.equals("excluded")&&!DarkLists.thirdParty(this,pkg))continue;
             String name=pkg;
             try{name=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception ignored){}
             apps.put(new JSONObject().put("pkg",pkg).put("name",name));
@@ -572,11 +613,11 @@ public final class MainActivity extends Activity {
         java.util.Set<String> seen=new java.util.HashSet<>(p.getStringSet(listKey,java.util.Collections.emptySet()));
         for(ResolveInfo item:getPackageManager().queryIntentActivities(intent,0)){
             String id=item.activityInfo.packageName;
-            if((listKey.equals("excluded")?(item.activityInfo.applicationInfo.flags&ApplicationInfo.FLAG_SYSTEM)==0:!id.equals(getPackageName()))&&seen.add(id))choices.put(new JSONObject().put("name",item.loadLabel(getPackageManager()).toString()).put("pkg",id));
+            if(!id.equals(getPackageName())&&(listKey.equals("excluded")?(item.activityInfo.applicationInfo.flags&ApplicationInfo.FLAG_SYSTEM)==0:!id.equals(getPackageName()))&&seen.add(id))choices.put(new JSONObject().put("name",item.loadLabel(getPackageManager()).toString()).put("pkg",id));
         }
         if(listKey.equals("excluded")){
             for(ApplicationInfo app:getPackageManager().getInstalledApplications(0)){
-                if((app.flags&ApplicationInfo.FLAG_SYSTEM)==0&&seen.add(app.packageName))choices.put(new JSONObject().put("name",app.loadLabel(getPackageManager()).toString()).put("pkg",app.packageName));
+                if(!app.packageName.equals(getPackageName())&&(app.flags&ApplicationInfo.FLAG_SYSTEM)==0&&seen.add(app.packageName))choices.put(new JSONObject().put("name",app.loadLabel(getPackageManager()).toString()).put("pkg",app.packageName));
             }
         }
         return result.put("choices",choices).put("apps",apps).toString();
@@ -624,14 +665,14 @@ public final class MainActivity extends Activity {
             return labels.toString();
         }
         @JavascriptInterface public void request(int id,String op,String data,String hash){
-            boolean local=op.equals("threadLabels")||op.equals("cacheRead")||op.equals("cacheWrite")
+            boolean local=op.equals("spellings")||op.equals("threadLabels")||op.equals("cacheRead")||op.equals("cacheWrite")
                     ||op.equals("paneCacheRead")||op.equals("paneCacheWrite")
                     ||op.equals("powerCacheRead")||op.equals("powerCacheWrite");
             (local?localIO:worker).execute(()->{
                 int status=0;String out="";
-                try{out=op.equals("threadLabels")?labels(data):call(op,data,hash);}catch(Failure e){status=e.code;}catch(Exception e){
+                try{out=op.equals("spellings")?AppSearch.index(data):op.equals("threadLabels")?labels(data):call(op,data,hash);}catch(Failure e){status=e.code;}catch(Exception e){
                     android.util.Log.e("EcoBridge","Failed operation "+op,e);
-                    status=op.startsWith("scale")?91:op.equals("renderScale")?92:60;
+                    status=op.equals("freqExcept")?81:op.startsWith("scale")?91:op.equals("renderScale")?92:60;
                 }
                 String code="ecoReply("+id+","+status+","+JSONObject.quote(out)+")";
                 runOnUiThread(()->{if(!isDestroyed())view.evaluateJavascript(code,null);});

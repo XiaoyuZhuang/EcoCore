@@ -110,6 +110,37 @@ static final File HOLD=new File(DIR,"dark.foreground");
     }
 
     // No activity contents are read. A task event just wakes the foreground check.
+static final java.util.concurrent.ArrayBlockingQueue<Boolean> updates=new java.util.concurrent.ArrayBlockingQueue<>(1);
+    static boolean frequency;
+    static void monitorFrequency(String parent)throws Exception{
+        frequency=true;
+        watch();
+        File rules=new File(DIR,"freq.exempt");
+        Set<String> ids=new HashSet<>();
+        try(BufferedReader in=new BufferedReader(new FileReader(rules))){
+            String id;while((id=in.readLine())!=null)ids.add(id.trim());
+        }
+        android.os.PowerManager pm=ctx.getSystemService(android.os.PowerManager.class);
+        android.app.KeyguardManager kg=ctx.getSystemService(android.app.KeyguardManager.class);
+        long sent=0;
+        int previous=-1;
+        while(new File("/proc/"+parent).exists()&&rules.isFile()){
+            int active=0;
+            try{
+                if(pm.isInteractive()&&!kg.isKeyguardLocked()&&ids.contains(top()))active=1;
+            }catch(Exception ignored){}
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(previous!=active||now-sent>=4000){
+                System.out.println("freq:"+android.os.Process.myPid()+":"+active);
+                if(System.out.checkError())return;
+                previous=active;sent=now;
+            }
+            if(updates.poll(listener==null?900:4000,java.util.concurrent.TimeUnit.MILLISECONDS)!=null){
+                Thread.sleep(70);updates.clear();
+            }
+        }
+    }
+
     static Object listener;
     static void watch(){
         try{
@@ -117,7 +148,7 @@ static final File HOLD=new File(DIR,"dark.foreground");
             android.os.Binder signal=new android.os.Binder(){
                 protected boolean onTransact(int code,android.os.Parcel data,android.os.Parcel reply,int flags)throws android.os.RemoteException{
                     if(code>=FIRST_CALL_TRANSACTION&&code<=LAST_CALL_TRANSACTION){
-                        System.out.println("eco:event");System.out.flush();
+                        if(frequency)updates.offer(true);else{System.out.println("eco:event");System.out.flush();}
                         return true;
                     }
                     return super.onTransact(code,data,reply,flags);
@@ -127,8 +158,8 @@ static final File HOLD=new File(DIR,"dark.foreground");
                 (proxy,method,args)->method.getName().equals("asBinder")?signal:null);
             Object manager=Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
             Class.forName("android.app.IActivityTaskManager").getMethod("registerTaskStackListener",type).invoke(manager,listener);
-            System.out.println("eco:watch");
-        }catch(Exception e){android.util.Log.w("EcoDark","Using polling",e);}
+            if(!frequency)System.out.println("eco:watch");
+        }catch(Exception e){listener=null;android.util.Log.w("EcoDark","Using polling",e);}
     }
 
     public static void main(String[] args)throws Exception{
@@ -137,6 +168,7 @@ static final File HOLD=new File(DIR,"dark.foreground");
         Class<?> at=Class.forName("android.app.ActivityThread");
         ctx=(Context)at.getMethod("getSystemContext").invoke(at.getMethod("systemMain").invoke(null));
         am=ctx.getSystemService(ActivityManager.class);
+        if(args.length==2&&args[0].equals("freq")){monitorFrequency(args[1]);return;}
         props=Class.forName("android.os.SystemProperties");
         try(RandomAccessFile lock=new RandomAccessFile(new File(DIR,"dark.lock"),"rw");
             java.nio.channels.FileLock guard=lock.getChannel().lock()){
