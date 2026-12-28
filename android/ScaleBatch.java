@@ -34,9 +34,46 @@ final class ScaleBatch {
   }
   return out;
  }
+ static final String INPUT="com.tencent.wetype";
+ static boolean protectedInput(String id,Set<String> rules){
+  return INPUT.equals(id)&&!rules.contains("DOWNSCALED");
+ }
+ static String catalog(Context c)throws Exception{
+  Map<String,Set<String>> current=null;
+  try{current=snapshot();}catch(Exception ignored){}
+  JSONArray list=new JSONArray();
+  for(ApplicationInfo app:c.getPackageManager().getInstalledApplications(0)){
+   String id=app.packageName;
+   if((app.flags&ApplicationInfo.FLAG_SYSTEM)!=0)continue;
+   String label=id;
+   try{label=app.loadLabel(c.getPackageManager()).toString();}catch(Exception ignored){}
+   boolean self=id.equals(c.getPackageName());
+   String status=self?"已排除":"待核对";
+   if(!self&&current!=null){
+    Set<String> have=current.getOrDefault(id,Collections.emptySet());
+    int level=100;
+    if(have.contains("DOWNSCALED"))
+     for(int n:RenderScale.levels)if(n<100&&have.contains("DOWNSCALE_"+n)){level=n;break;}
+    if(!have.contains("DOWNSCALED_INVERSE"))status=protectedInput(id,have)?"100% · 保留":level+"%";
+   }
+   list.put(new JSONObject().put("name",self?"EcoCore":label).put("pkg",id).put("status",status));
+  }
+  return list.toString();
+ }
  static synchronized void protectSelf(Context c)throws Exception{
   if(android.os.Build.VERSION.SDK_INT<33)return;
   SharedPreferences p=prefs(c);
+  resetSelf(c,p);
+  // Older releases applied the global scale to the keyboard as well.
+  if(!p.getBoolean("keyboardDefault45",false)){
+   Set<String> input=snapshot().getOrDefault(INPUT,Collections.emptySet());
+   if(level(c)!=100&&input.size()==2&&input.contains("DOWNSCALED")&&input.contains("DOWNSCALE_"+level(c))&&RenderScale.valid(c,INPUT)){
+    RenderScale.write(c,INPUT,RenderScale.read(c,INPUT),100);
+   }
+   p.edit().putBoolean("keyboardDefault45",true).apply();
+  }
+ }
+ static void resetSelf(Context c,SharedPreferences p)throws Exception{
   if(p.getBoolean("selfProtected42",false))return;
   String id=c.getPackageName();
   Set<String> rules=snapshot().getOrDefault(id,Collections.emptySet());
@@ -68,7 +105,7 @@ final class ScaleBatch {
    List<String> names=byUid.get(uid);
    if(uid<10000||uid>=20000||uid==android.os.Process.myUid()||names==null||names.size()!=1)continue;
    String id=names.get(0);
-   if(RenderScale.valid(c,id)&&c.getPackageManager().getLaunchIntentForPackage(id)!=null)eligible.put(id,uid);
+   if(!id.equals(INPUT)&&RenderScale.valid(c,id)&&c.getPackageManager().getLaunchIntentForPackage(id)!=null)eligible.put(id,uid);
   }
   return eligible;
  }
@@ -148,6 +185,7 @@ final class ScaleBatch {
    String supported=RenderScale.run("dumpsys platform_compat | grep 'name=DOWNSCALE' | cut -d';' -f2");
    if(!supported.contains("name=DOWNSCALED\n")||!supported.contains("name=DOWNSCALE_"+(n==100?55:n)+"\n"))throw new IOException();
    Map<String,Set<String>> old=snapshot();
+   if(n!=100&&protectedInput(INPUT,old.getOrDefault(INPUT,Collections.emptySet())))targets.remove(INPUT);
    Set<String> want=new HashSet<>();
    if(n!=100){want.add("DOWNSCALED");want.add("DOWNSCALE_"+n);}
    StringBuilder sh=new StringBuilder();

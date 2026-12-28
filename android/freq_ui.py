@@ -17,10 +17,10 @@ def freq_ui(h):
     h=h.replace("if(el.id==='input')continue;","if(el.id==='input'||el.closest('#exceptPanel'))continue;")
     h=h.replace("if(read)boost('read',auto);","if(read){boost('read',auto);readExceptions()}")
     h=h.replace("const dark=id==='forcePick',s=$(id),query", "const freq=id==='freq',dark=id==='forcePick',s=$(id),query")
-    h=h.replace("const items=dark?darkChoices:apps.filter(a=>!a.sys", "const items=dark?darkChoices:apps.filter(a=>(!freq||!exceptIds.has(a.p))&&!a.sys")
+    h=h.replace("let items=dark?darkChoices:apps.filter(a=>!a.sys", "let items=dark?darkChoices:apps.filter(a=>(!freq||!exceptIds.has(a.p))&&!a.sys")
     h=h.replace("(dark?($('expandedDark')", "(freq?'添加限频例外':dark?($('expandedDark')")
     h=h.replace("String(s.value===a.pkg)","String(!freq&&s.value===a.pkg)")
-    h=h.replace("b.onclick=()=>{s.value=a.pkg;", "b.onclick=()=>{if(freq){chooser.close();readExceptions('add '+a.pkg);return}s.value=a.pkg;")
+    h=h.replace("b.onclick=()=>{if(scaling&&", "b.onclick=()=>{if(freq){chooser.close();readExceptions('add '+a.pkg);return}if(scaling&&")
     h=h.replace("box.value=old;updateChoice('scalePkg');","box.value=old;updateChoice('scalePkg');exceptReady()")
     js="""
 let exceptIds=new Set(),exceptBusy=false,exceptLoaded=false;

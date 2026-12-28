@@ -9,6 +9,10 @@ def batch_ui(h):
 #appQuery{margin:0 14px 10px;width:calc(100% - 28px);border:1px solid var(--line);background:var(--sub);border-radius:14px;color:var(--fg);padding:11px 12px;box-sizing:border-box;font-size:15px;flex:none}
 #appGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(102px,30%),1fr));gap:6px;padding:0 12px 16px;overflow-y:auto;align-content:start;overscroll-behavior:contain}
 #chooseApps #appGrid button{display:flex;align-items:center;flex-direction:column;justify-content:center;gap:4px;padding:8px 3px;width:100%;min-width:0;height:72px;font-size:13px}
+#chooseApps #appGrid button.hasScale{height:92px;gap:3px}
+#appGrid .scaleStatus{font-size:12px;line-height:17px;color:var(--dim)}
+#chooseApps #appGrid button.isExcluded{opacity:1;color:var(--fg);background:var(--soft)}
+#appGrid .isExcluded .scaleStatus{color:var(--accent);font-weight:600}
 #appGrid img{width:34px;height:34px;object-fit:contain}
 #appGrid span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
 #chooseApps #appGrid button[aria-pressed=true]{color:var(--accent);background:var(--soft);box-shadow:inset 0 0 0 1px var(--accent)}
@@ -42,7 +46,7 @@ def batch_ui(h):
     h=h.replace('<script>',"""<dialog id="batchConfirm" aria-labelledby="batchTitle">
 <h3 id="batchTitle"></h3>
 <div class="summary37"><span>全部第三方应用</span><strong id="batchPercent"></strong></div>
-<p>将覆盖单独设置，并作为新应用的默认比例。系统应用和 EcoCore 不参与缩放。</p>
+<p>将覆盖单独设置，并作为新应用的默认比例。系统应用和 EcoCore 不参与缩放。微信输入法已设为 100% 时保留原值。</p>
 <p id="batchEffect"></p><p id="batchRisk" hidden>将先强停再打开。未保存内容可能丢失，通话和下载可能中断。重启后请检查重要消息。</p>
 <div id="runTools" hidden><span id="runCount"></span><button id="markAll"></button></div><div id="runList"></div>
 <div class="actions37"><button id="batchCancel" autofocus>取消</button><button id="batchYes"></button></div></dialog>
@@ -67,13 +71,13 @@ let darkChoices=[],bulkBusy=false,lastDefault=0;
 const chooser=$('chooseApps');
 function updateChoice(id){
  const dark=id==='forcePick',s=$(id),v=s.value;
- const item=dark?darkChoices.find(a=>a.pkg===v):apps.find(a=>a.p===v);
+ const item=dark?darkChoices.find(a=>a.pkg===v):apps.find(a=>a.p===v)||(v&&s.selectedOptions[0]?{n:s.selectedOptions[0].text}:null);
  $(dark?'darkOpen':'scaleOpen').textContent=(item?(dark?item.name:item.n):'选择应用')+' ›';
  if(dark)$('forceAdd').disabled=!item
 }
 function choose(id){
  const dark=id==='forcePick',s=$(id),query=$('appQuery'),grid=$('appGrid');
- const items=dark?darkChoices:apps.filter(a=>!a.sys&&a.p!=='io.github.xyzhuang.ecocore').map(a=>({name:a.n,pkg:a.p}));
+ const scaling=id==='scalePkg';let items=dark?darkChoices:apps.filter(a=>!a.sys&&a.p!=='io.github.xyzhuang.ecocore').map(a=>({name:a.n,pkg:a.p}));
  function draw(){
   const q=query.value.trim().toLowerCase(),shown=items.filter(a=>(a.name+' '+a.pkg).toLowerCase().includes(q));
   $('appHeading').textContent=(dark?($('expandedDark').checked?'选择排除应用':'选择适配应用'):'选择渲染应用')+' · '+shown.length;
@@ -83,10 +87,26 @@ function choose(id){
    b.type='button';b.title=a.name+' · '+a.pkg;b.setAttribute('aria-pressed',String(s.value===a.pkg));
    icon.alt='';icon.loading='lazy';icon.decoding='async';icon.src='https://eco.invalid/icons/'+a.pkg;
    label.textContent=a.name;b.append(icon,label);
-   b.onclick=()=>{s.value=a.pkg;updateChoice(id);chooser.close();if(!dark&&s.value)readScale()};
+   if(scaling){
+    const badge=document.createElement('small');badge.className='scaleStatus';badge.textContent=a.status||'待核对';
+    b.classList.add('hasScale');b.append(badge);
+    if(a.pkg==='io.github.xyzhuang.ecocore'){b.classList.add('isExcluded');b.disabled=true;b.setAttribute('aria-label','EcoCore，已排除，不参与渲染缩放')}
+   }
+   b.onclick=()=>{if(scaling&&!Array.from(s.options).some(o=>o.value===a.pkg))s.add(new Option(a.name,a.pkg));s.value=a.pkg;updateChoice(id);chooser.close();if(!dark&&s.value)readScale('select')};
    fragment.append(b)
   }
   grid.replaceChildren(fragment);grid.scrollTop=0;if(!shown.length)grid.textContent='没有匹配的应用'
+ }
+ if(scaling){
+  const self={pkg:'io.github.xyzhuang.ecocore',name:'EcoCore',status:'已排除'};
+  items.unshift(self);
+  request('scaleCatalog').then(raw=>{
+   if(!chooser.open||query.oninput!==draw)return;
+   const list=JSON.parse(raw).filter(a=>a.pkg!==self.pkg);
+   if(!list.length&&items.length>1)return;
+   items=[self,...list.sort((a,b)=>compareName(a.name,b.name))];
+   indexNames(items.map(a=>a.name));const y=grid.scrollTop;draw();grid.scrollTop=y
+  }).catch(()=>{})
  }
  query.value='';query.oninput=draw;draw();chooser.showModal();$('appClose').focus()
 }

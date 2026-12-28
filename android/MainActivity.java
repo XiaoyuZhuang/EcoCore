@@ -173,7 +173,7 @@ public final class MainActivity extends Activity {
             else throw new Failure(60);
             if(root!=null)try{ScaleBatch.protectSelf(this);}catch(Exception ex){
                 android.util.Log.w("EcoScale","self reset",ex);
-                result+="\nEcoCore 自身缩放未能核对，请刷新";
+                result+="\n应用缩放保护未能核对，请刷新";
             }
             if(mode.equals("standalone")){
                 startHealth();
@@ -186,6 +186,7 @@ public final class MainActivity extends Activity {
             return result;
         }
         if(root==null)throw new Failure(60);
+        if(op.equals("scaleCatalog"))return ScaleBatch.catalog(this);
         if(op.equals("scaleReport"))return ScaleBatch.report(this).toString();
         if(op.equals("scalePreview"))return ScaleBatch.preview(this);
         if(op.equals("scaleLaunch")){
@@ -210,7 +211,7 @@ public final class MainActivity extends Activity {
                 p.edit().putBoolean("scaleBar",req.getBoolean("bar")).apply();
                 DarkService.sync(this);
             }else if(action.equals("save"))RenderScale.apply(this,id,req.getInt("n"),false);
-            else if(!action.equals("read"))throw new Failure(66);
+            else if(!action.equals("read")&&!action.equals("select"))throw new Failure(66);
             int n=id.isEmpty()?100:RenderScale.read(this,id).value();
             return new JSONObject().put("level",ScaleBatch.level(this)).put("bar",p.getBoolean("scaleBar",false)).put("overlay",overlay).put("n",n).toString();
         }

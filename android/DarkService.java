@@ -13,7 +13,16 @@ import java.util.concurrent.*;
 
 public final class DarkService extends Service {
     static volatile String status="";
-    static SharedPreferences prefs(Context c){return c.getSharedPreferences("forceDark",0);}
+    static synchronized SharedPreferences prefs(Context c){
+        SharedPreferences p=c.getSharedPreferences("forceDark",0);
+        // Seed once so removing a default exclusion survives restarts and reinstalling the target app.
+        if(!p.getBoolean("darkDefaults45",false)){
+            Set<String> ids=new HashSet<>(p.getStringSet("excluded",Collections.emptySet()));
+            Collections.addAll(ids,"com.zhihu.android","com.xunmeng.pinduoduo","com.taobao.taobao","com.tencent.wetype");
+            p.edit().putStringSet("excluded",ids).putBoolean("darkDefaults45",true).apply();
+        }
+        return p;
+    }
     static void sync(Context c){
         Intent i=new Intent(c,DarkService.class);
         if((prefs(c).getBoolean("scaleBar",false)&&!prefs(c).getBoolean("paused",false))||prefs(c).getBoolean("on",false)||prefs(c).getBoolean("restore",false)){

@@ -1,3 +1,4 @@
+from pathlib import Path
 def render_ui(h):
     a=h.index('<div class="panel"><h3>触摸响应')
     b=h.index('</p></div>',a)+10
@@ -22,6 +23,9 @@ def render_ui(h):
  <label class="adjust"><span>宽高比例<small id="scaleNow"></small></span><select id="scaleRatio" disabled></select></label>
  <button id="scaleSave" class="primary" disabled>保存比例</button>
  <p class="hint" id="scaleMsg"></p>
+ <div id="scaleOverview"><strong>渲染例外</strong><span id="scaleCount">核对中</span>
+ <p class="hint" id="scaleHint"></p><div class="exceptionGrid" id="scaleExceptions"></div>
+ <p class="hint">EcoCore 固定排除，不计入例外数量。</p></div>
  <p class="hint">仅调整所选应用。保存后下次冷启动生效。竖条可立即重开应用，未保存内容会丢失。低比例可能导致模糊、留白或直播异常。规则保存在系统中，关闭竖条、总开关或卸载后仍保留，请先选 100% 恢复。</p>
  </section>
  <section class="panel" id="darkCard"''')
@@ -41,8 +45,9 @@ async function boost(cmd,auto=false){
 }
 let scaleToken=0,scaleCurrent=0;
 function scaleOptions(){
- const box=$('scalePkg'),old=box.value;
+ const box=$('scalePkg'),old=box.value,prior=box.selectedOptions[0]?.text;
  box.replaceChildren(new Option('选择应用',''),...apps.filter(a=>!a.sys&&a.p!=='io.github.xyzhuang.ecocore').map(a=>new Option(a.n,a.p)));
+ if(old&&prior&&!Array.from(box.options).some(o=>o.value===old))box.add(new Option(prior,old));
  box.value=old;
 }
 $('scaleRatio').replaceChildren(...[100,90,85,80,75,70,65,60,55,50,45,40,35,30].map(n=>new Option(n===100?'100% · 默认':n+'%',n)));
@@ -54,6 +59,7 @@ async function readScale(action='read'){
   const data=JSON.parse(await request('renderScale',JSON.stringify({action,id,n:+$('scaleRatio').value,bar:$('scaleBar').checked})));
   if(token!==scaleToken)return;
   $('scaleBar').checked=data.bar;$('scalePermit').hidden=data.overlay;
+  if(action!=='select')refreshExceptions(data.level||55);
   $('scaleNow').textContent=id?'当前规则 '+data.n+'%':'';
   $('scaleRatio').value=String(scaleCurrent=data.n);$('scaleRatio').disabled=!id;
   $('scaleMsg').textContent=action==='save'?'已核对，请彻底退出并重新打开该应用。':data.bar&&!data.overlay?'请授予悬浮窗权限。':'';
@@ -68,4 +74,6 @@ $('scalePermit').onclick=()=>loadDark('permission');
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&connected&&$('renderCard').offsetWidth)readScale()});
 """
     h=h.replace('rules=parsed.rows;notes=parsed.comments;stamp=hash;','scaleOptions();rules=parsed.rows;notes=parsed.comments;stamp=hash;',1)
+    h=h.replace('</head>','<style>'+Path('grid44.css').read_text(encoding='utf8')+'</style></head>',1)
+    js=Path('grid44.js').read_text(encoding='utf8')+'\n'+js
     return h.replace('function queueApply(){',js+'\nfunction queueApply(){',1)
