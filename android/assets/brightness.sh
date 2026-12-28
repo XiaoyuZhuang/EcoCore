@@ -7,28 +7,20 @@ bb=/data/adb/ksu/bin/busybox
 running(){ ! "$bb" flock -n brightness.lock true; }
 valid(){
  [ "$#" = 5 ] || return 1
- case "$1$2$4" in [01][012][01]) ;; *)return 1;;esac
- case "$3" in [1-9]|[1-5][0-9]|60) ;; *)return 1;;esac
+ [ "$2" = 3 ] || return 1
+  case "$1$4" in [01]1) ;; *)return 1;;esac
+  case "$3" in [0-9]|[1-9][0-9]|100) ;; *)return 1;;esac
  case "$5" in [1-9][0-9]|100) ;; *)return 1;;esac
 }
 write_config(){
  echo "$1 $2 $3 $4 $5" >curve.next && mv curve.next curve.cfg || exit 73
 }
 restore(){
- [ -e curve.owned ] || return 0
+ [ -e curve.owned ] || [ -e rgb.owned ] || return 0
  [ -r "$apk" ] || return 1
  CLASSPATH="$apk" /system/bin/app_process /system/bin io.github.xyzhuang.ecocore.BrightnessWorker restore >/dev/null 2>&1
- [ ! -e curve.owned ]
+ [ ! -e curve.owned ] && [ ! -e rgb.owned ]
 }
-if [ "$1" = curves ];then
- if [ ! -s curve.original.csv ];then
-  CLASSPATH="$apk" /system/bin/app_process /system/bin io.github.xyzhuang.ecocore.BrightnessWorker export >/dev/null 2>&1 || exit 89
- fi
- cat curve.original.csv || exit 89
- echo CUSTOM
- if [ -s curve.user.csv ];then cat curve.user.csv || exit 89;fi
- exit 0
-fi
 if [ "$1" = worker ];then
  /system/bin/app_process /system/bin --nice-name=eco-brightness io.github.xyzhuang.ecocore.BrightnessWorker
  restore
@@ -66,15 +58,12 @@ if [ "$1" = pause ];then
  wait_stop
  exit 0
 fi
-en=0;mode=0;amount=20;release=1;threshold=85
-# Never inherit an enabled switch from the obsolete local-only multiplier.
-if [ ! -e curve.cfg ] && [ -s brightness.cfg ];then
- read -r a b c d e <brightness.cfg
- if valid 0 "$b" "$c" "$d" "$e";then write_config 0 "$b" "$c" "$d" "$e";fi
-fi
+en=0;mode=3;amount=50;release=1;threshold=85
 if [ -s curve.cfg ];then
  read -r a b c d e <curve.cfg
- if valid "$a" "$b" "$c" "$d" "$e";then en=$a;mode=$b;amount=$c;release=$d;threshold=$e;fi
+ if valid "$a" "$b" "$c" "$d" "$e";then en=$a;mode=$b;amount=$c;release=$d;threshold=$e
+ elif [ "$1" = resume ];then write_config 0 3 50 1 85
+ fi
 fi
 case "$1" in
  set)
@@ -97,7 +86,7 @@ cfg="$en $mode $amount $release $threshold"
 state=off
 if [ "$en" = 0 ];then
  if [ "$action" != read ];then wait_stop;fi
- if [ -e curve.owned ];then state=pending;fi
+ if [ -e curve.owned ] || [ -e rgb.owned ];then state=pending;fi
 elif [ "$action" = read ];then
  state=stopped
  if running && [ -s curve.status ];then
@@ -110,3 +99,6 @@ elif ! start && ! { [ ! -e curve.owned ] && ! running && sleep .25 && start; };t
  exit 87
 fi
 echo "$cfg $state"
+if [ "$action" = read ] || [ "$action" = set ];then
+ settings --user 0 list secure | grep -E '^[RGB]=[0-9]+$' || :
+fi

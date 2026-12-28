@@ -34,7 +34,7 @@ if sh masterpower.sh apply 1996800 1977600 826 1 3 883200 500 1 >/dev/null 2>&1;
   else failed="$failed 线程预设";fi
  fi
  echo ECO_SCREEN_PRESET
- trySetting 自动亮度调暗 brightness.sh set 1 0 50 1 95
+ trySetting RGB同步调光 brightness.sh set 1 3 50 1 85
  trySetting 刷新率档位 adaptive.sh display 0.2 0 60
  if [ -s display.cfg ];then trySetting 动态刷新率 adaptive.sh rr 1;fi
  trySetting 息屏档位 adaptive.sh tune 883200 1017600 342

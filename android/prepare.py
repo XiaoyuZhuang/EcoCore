@@ -84,6 +84,8 @@ from freq_ui import freq_ui
 h=freq_ui(h)
 from search_ui import search_ui
 h=search_ui(h)
+from subtabs import subtabs
+h=subtabs(h)
 Path('assets/home.html').write_text(h,encoding='utf8',newline='\n')
 Path('check.js').write_text(h.split('<script>')[1].split('</script>')[0],encoding='utf8')
 

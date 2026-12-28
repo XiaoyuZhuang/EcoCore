@@ -216,18 +216,7 @@ public final class MainActivity extends Activity {
             return new JSONObject().put("level",ScaleBatch.level(this)).put("bar",p.getBoolean("scaleBar",false)).put("overlay",overlay).put("n",n).toString();
         }
         if(op.equals("dark"))return dark(content);
-        if(op.equals("curveRead"))return brightnessCommand("curves");
-        if(op.equals("curveSave")){
-            if(!content.equals("default")){
-                try { BrightnessPolicy.points(content); }
-                catch(IllegalArgumentException bad){throw new Failure(89);}
-            }
-            String update=content.equals("default") ? "rm -f curve.user.csv" :
-                "printf '%s' "+quote(content)+" >curve.user.next && mv curve.user.next curve.user.csv";
-            return su("cd "+OWN+" || exit 60\numask 077\n[ ! -e disable ] || exit 62\n"+
-                update+" || exit 73\nexec sh brightness.sh curves",null);
-        }
-        if(op.equals("brightness") && content.matches("read|set [01] [012] ([1-9]|[1-5][0-9]|60) [01] ([1-9][0-9]|100)"))
+        if(op.equals("brightness") && content.matches("read|set [01] 3 (0|[1-9][0-9]?|100) 1 ([1-9][0-9]|100)"))
             return brightnessCommand(content);
 
         if(op.equals("stopRuoqing")){
