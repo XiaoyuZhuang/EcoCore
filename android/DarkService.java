@@ -16,7 +16,7 @@ public final class DarkService extends Service {
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("forceDark",0);}
     static void sync(Context c){
         Intent i=new Intent(c,DarkService.class);
-        if(prefs(c).getBoolean("on",false)||prefs(c).getBoolean("restore",false)){
+        if((prefs(c).getBoolean("scaleBar",false)&&!prefs(c).getBoolean("paused",false))||prefs(c).getBoolean("on",false)||prefs(c).getBoolean("restore",false)){
             try{c.startForegroundService(i);}catch(Exception e){status="无法启动，请回到屏幕页重新开启";}
         }else c.stopService(i);
     }
@@ -26,6 +26,7 @@ public final class DarkService extends Service {
     WindowManager wm;
     WindowManager.LayoutParams lp;
     EdgeStrip strip;
+    final RenderScale scale=new RenderScale(this);
     String home="",active="",previous="";
     volatile boolean closed,busy;
     String failed="";
@@ -73,23 +74,25 @@ boolean enhanced(){return p.getBoolean("expanded",true);}
         try{
             boolean enabled=p.getBoolean("on",false)&&!p.getBoolean("paused",false);
             boolean use=enabled&&enhanced();
+            boolean scaling=scale.enabled();
+            ui.post(()->{scale.show("");layoutStrip();if(!p.getBoolean("bar",true)||!enabled)display("");});
             if(!active.isEmpty()||!dormant.isEmpty())reset();
             previous=failed=lastPage="";
             if(use){
                 if(!applyList(p.getStringSet("excluded",Collections.emptySet())))throw new IOException();
                 status="增强深色 · 仅第三方应用默认开启";
             }else{
-                if(!ask("restore").equals("ok"))throw new IOException();
+                if((managed||p.getBoolean("restore",false)||enabled||p.getBoolean("paused",false))&&!ask("restore").equals("ok"))throw new IOException();
                 status=enabled?"标准深色 · 跟随前台应用":"已恢复系统配置";
             }
             managed=use;
-            polling(enabled&&(!use||p.getBoolean("bar",true)));
+            polling(scaling||enabled&&(!use||p.getBoolean("bar",true)));
             if(!enabled){
                 p.edit().remove("restore").apply();
-                ui.post(()->{display("");if(start>0)stopSelf(start);});
+                if(scaling)tick(false,"");else ui.post(()->{display("");if(start>0)stopSelf(start);});
                 return;
             }
-            if(use&&!p.getBoolean("bar",true)){
+            if(use&&!p.getBoolean("bar",true)&&!scaling){
                 ui.post(()->display(""));
                 disconnect();
             }else tick(false,"");
@@ -99,12 +102,14 @@ boolean enhanced(){return p.getBoolean("expanded",true);}
         }
     }
     void enhancedTick(boolean click,String expected)throws Exception{
-        if(!p.getBoolean("bar",true)||!Settings.canDrawOverlays(this)||!awake()){
+        if((!p.getBoolean("bar",true)&&!scale.enabled())||!Settings.canDrawOverlays(this)||!awake()){
+            scale.track("");
             if(!visible.isEmpty())ui.post(()->display(""));
             return;
         }
         String id=ask("?").split("\\|",2)[0];
-        String show=allowed(id)&&DarkLists.thirdParty(this,id)?id:"";
+        scale.track(id);
+        String show=p.getBoolean("bar",true)&&allowed(id)&&DarkLists.thirdParty(this,id)?id:"";
         if(!visible.equals(show))ui.post(()->display(show));
         if(!click)return;
         if(show.isEmpty()||!show.equals(expected)){toast("前台应用已变化，请重试");return;}
@@ -128,7 +133,7 @@ boolean enhanced(){return p.getBoolean("expanded",true);}
         nm.createNotificationChannel(new NotificationChannel("forceDark","强制深色",NotificationManager.IMPORTANCE_LOW));
         PendingIntent launch=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         startForeground(317,new Notification.Builder(this,"forceDark").setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle("EcoCore · 强制深色").setContentText("按应用管理配色 · 点按打开 EcoCore").setContentIntent(launch).setOngoing(true).build());
+            .setContentTitle("EcoCore · 屏幕控制").setContentText("按应用管理配色与渲染比例 · 点按打开 EcoCore").setContentIntent(launch).setOngoing(true).build());
         status="正在连接…";
         IntentFilter f=new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         f.addAction(Intent.ACTION_PACKAGE_REMOVED);f.addDataScheme("package");
@@ -177,18 +182,22 @@ boolean enhanced(){return p.getBoolean("expanded",true);}
     }
     void tick(boolean click,String expected){
         try{
-            if(closed||!p.getBoolean("on",false)||p.getBoolean("paused",false))return;
+            if(closed)return;
+            if(!p.getBoolean("on",false)||p.getBoolean("paused",false)){
+                scale.track(scale.enabled()&&awake()?ask("?").split("\\|",2)[0]:"");return;
+            }
             if(enhanced()){if(managed)enhancedTick(click,expected);return;}
             boolean ready=awake();
             boolean night=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
-            String info=ready&&night?ask("?"):"-";
+            String info=ready&&(night||scale.enabled())?ask("?"):"-";
             int sep=info.indexOf('|');
             String id=sep<0?info:info.substring(0,sep);
             String page=sep<0?"":info.substring(sep+1);
             boolean held=page.startsWith("+");
             if(sep>=0&&!page.isEmpty())page=page.substring(1);
             if("error".equals(id))throw new IOException();
-            boolean eligible=allowed(id);
+            scale.track(id);
+            boolean eligible=night&&allowed(id);
             String show=eligible&&p.getBoolean("bar",true)&&Settings.canDrawOverlays(this)?id:"";
             if(!show.equals(visible))ui.post(()->display(show));
             if(click&&(!id.equals(expected)||show.isEmpty())){toast("前台应用已变化，请重试");return;}
@@ -306,7 +315,7 @@ final class EdgeStrip extends View {
                             drag=true;
                         }
                         if(drag){
-                            strip.right=e.getRawX()>=getResources().getDisplayMetrics().widthPixels/2f;
+                            strip.right=scale.enabled()||e.getRawX()>=getResources().getDisplayMetrics().widthPixels/2f;
                             lp.x=strip.right?width():0;
                             lp.y=clamp(top+(int)dy,height());
                             strip.invalidate();wm.updateViewLayout(v,lp);
@@ -333,7 +342,7 @@ final class EdgeStrip extends View {
     int height(){return Math.max(1,getResources().getDisplayMetrics().heightPixels-lp.height-dp(72));}
     void layoutStrip(){
         if(strip==null)return;
-        strip.right=p.getBoolean("right",true);
+        strip.right=scale.enabled()||p.getBoolean("right",true);
         lp.x=strip.right?width():0;
         lp.y=Math.round(p.getFloat("y",.31f)*height());
         strip.state();strip.setAlpha(1f);
@@ -341,11 +350,12 @@ final class EdgeStrip extends View {
     }
     public void onConfigurationChanged(Configuration c){
         super.onConfigurationChanged(c);
+        scale.show("");wake();
         layoutStrip();
     }
 
     public void onDestroy(){
-        unregisterReceiver(packages);closed=true;polling(false);display("");status="";
+        unregisterReceiver(packages);closed=true;polling(false);scale.show("");display("");status="";
         jobs.execute(()->{try{reset();}catch(Exception ignored){}finally{disconnect();}});
         jobs.shutdown();super.onDestroy();
     }

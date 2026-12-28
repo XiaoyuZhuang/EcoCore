@@ -76,6 +76,10 @@ from screen_ui import screen_ui
 h=screen_ui(h)
 from fast_ui import fast_ui
 h=fast_ui(h)
+from render_ui import render_ui
+h=render_ui(h)
+from batch_ui import batch_ui
+h=batch_ui(h)
 Path('assets/home.html').write_text(h,encoding='utf8',newline='\n')
 Path('check.js').write_text(h.split('<script>')[1].split('</script>')[0],encoding='utf8')
 

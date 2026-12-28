@@ -175,12 +175,41 @@ public final class MainActivity extends Activity {
                 startHealth();
                 try { aodCommand("resume"); } catch(Exception ignored) {}
                 DarkService.sync(this);
+                new Thread(()->ScaleBatch.sync(getApplicationContext()),"ScaleDefaults").start();
                 try { brightnessCommand("resume"); }
                 catch(Exception failure) { result+="\n自动亮度调暗未恢复，请检查屏幕页"; }
             }
             return result;
         }
         if(root==null)throw new Failure(60);
+        if(op.equals("scaleReport"))return ScaleBatch.report(this).toString();
+        if(op.equals("scalePreview"))return ScaleBatch.preview(this);
+        if(op.equals("scaleLaunch")){
+            if(!RenderScale.valid(this,content))throw new Failure(91);
+            android.content.Intent launch=getPackageManager().getLaunchIntentForPackage(content);
+            if(launch==null)throw new Failure(91);
+            startActivity(launch);return "ok";
+        }
+        if(op.equals("scaleBatch")){
+            JSONObject req=new JSONObject(content);
+            JSONArray ids=req.getJSONArray("restart");
+            java.util.Set<String> selected=new java.util.HashSet<>();
+            for(int i=0;i<ids.length();i++)selected.add(ids.getString(i));
+            return ScaleBatch.batch(this,req.getInt("level"),false,selected);
+        }
+        if(op.equals("renderScale")){
+            JSONObject req=new JSONObject(content);
+            String action=req.getString("action"),id=req.optString("id","");
+            android.content.SharedPreferences p=DarkService.prefs(this);
+            boolean overlay=android.provider.Settings.canDrawOverlays(this);
+            if(action.equals("bar")){
+                p.edit().putBoolean("scaleBar",req.getBoolean("bar")).apply();
+                DarkService.sync(this);
+            }else if(action.equals("save"))RenderScale.apply(this,id,req.getInt("n"),false);
+            else if(!action.equals("read"))throw new Failure(66);
+            int n=id.isEmpty()?100:RenderScale.read(this,id).value();
+            return new JSONObject().put("level",ScaleBatch.level(this)).put("bar",p.getBoolean("scaleBar",false)).put("overlay",overlay).put("n",n).toString();
+        }
         if(op.equals("dark"))return dark(content);
         if(op.equals("curveRead"))return brightnessCommand("curves");
         if(op.equals("curveSave")){
@@ -503,6 +532,7 @@ public final class MainActivity extends Activity {
         }catch(Exception e){toast("无法读取选项，请刷新");}
     }
 
+    volatile boolean awaitingOverlay;
     String dark(String cmd)throws Exception{
         android.content.SharedPreferences p=DarkService.prefs(this);
         String listKey=p.getBoolean("expanded",true)?"excluded":"apps";
@@ -519,6 +549,7 @@ public final class MainActivity extends Activity {
             if(cmd.startsWith("add "))saved.add(cmd.substring(4));else saved.remove(cmd.substring(7));
             p.edit().putStringSet(listKey,saved).apply();DarkService.sync(this);
         }else if(cmd.equals("permission")){
+            awaitingOverlay=true;
             runOnUiThread(()->{
                 try{startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));}
                 catch(Exception e){toast("请在系统设置中允许 EcoCore 显示在其他应用上层");}
@@ -551,7 +582,12 @@ public final class MainActivity extends Activity {
         return result.put("choices",choices).put("apps",apps).toString();
     }
     private UpdateCheck updates;
-    @Override protected void onResume(){super.onResume();updates.resume();if(view!=null)view.evaluateJavascript("if(typeof loadDark==='function' && document.getElementById('darkCard')?.offsetWidth)loadDark()",null);}
+    @Override protected void onResume(){super.onResume();updates.resume();
+        if(awaitingOverlay){
+            awaitingOverlay=false;
+            if(android.provider.Settings.canDrawOverlays(this))DarkService.sync(this);
+        }
+        if(view!=null)view.evaluateJavascript("if(typeof loadDark==='function' && document.getElementById('darkCard')?.offsetWidth)loadDark()",null);}
     @Override protected void onPause(){updates.pause();super.onPause();}
     final class Bridge {
         @JavascriptInterface public void checkUpdates(){runOnUiThread(()->updates.check(true));}
@@ -593,14 +629,17 @@ public final class MainActivity extends Activity {
                     ||op.equals("powerCacheRead")||op.equals("powerCacheWrite");
             (local?localIO:worker).execute(()->{
                 int status=0;String out="";
-                try{out=op.equals("threadLabels")?labels(data):call(op,data,hash);}catch(Failure e){status=e.code;}catch(Exception e){status=60;}
+                try{out=op.equals("threadLabels")?labels(data):call(op,data,hash);}catch(Failure e){status=e.code;}catch(Exception e){
+                    android.util.Log.e("EcoBridge","Failed operation "+op,e);
+                    status=op.startsWith("scale")?91:op.equals("renderScale")?92:60;
+                }
                 String code="ecoReply("+id+","+status+","+JSONObject.quote(out)+")";
                 runOnUiThread(()->{if(!isDestroyed())view.evaluateJavascript(code,null);});
             });
         }
     }
     @Override public void onBackPressed(){
-        view.evaluateJavascript("(()=>{if(typeof restoring!=='undefined'&&restoring)return true;if(document.body.classList.contains('paused'))return false;if($('prefs').open){$('prefs').close();return true}if($('sheet').open){if(!busy)$('sheet').close();return true}if(busy)return true;if(dirty())return !confirm('退出并放弃未保存的修改？');if(!$('power').hidden){page(textMode);return true}if(!$('editor').hidden){page(false);return true}if(multi){$('multi').click();return true}return false})()",v->{if("false".equals(v))finish();});
+        view.evaluateJavascript("(()=>{if(document.getElementById('batchConfirm')?.open){document.getElementById('batchConfirm').close('cancel');return true}if(document.getElementById('chooseApps')?.open){document.getElementById('chooseApps').close();return true}if(typeof restoring!=='undefined'&&restoring)return true;if(document.body.classList.contains('paused'))return false;if($('prefs').open){$('prefs').close();return true}if($('sheet').open){if(!busy)$('sheet').close();return true}if(busy)return true;if(dirty())return !confirm('退出并放弃未保存的修改？');if(!$('power').hidden){page(textMode);return true}if(!$('editor').hidden){page(false);return true}if(multi){$('multi').click();return true}return false})()",v->{if("false".equals(v))finish();});
     }
     @Override protected void onDestroy(){updates.destroy();localIO.shutdown();worker.shutdown();view.removeJavascriptInterface("Eco");view.destroy();super.onDestroy();}
 }
