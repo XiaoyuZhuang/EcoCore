@@ -52,14 +52,27 @@ migrate(){
  echo "$applied" >aod.applied || return 1
 }
 # Move the two settings from their current zeroed set to the target set.
+# Journal each actual 1 -> 0 change. An already-off key belongs to the user.
 reconcile(){
  migrate || return 1
- read_applied; have=$applied; want=$1
- if [ $((have & 2)) -ne 0 ] && [ $((want & 2)) -eq 0 ];then put_val aod_switch 1 || return 1;fi
- if [ $((have & 1)) -ne 0 ] && [ $((want & 1)) -eq 0 ];then put_val aod_display_mode 1 || return 1;fi
- if [ $((want & 1)) -ne 0 ] && [ $((have & 1)) -eq 0 ];then put_val aod_display_mode 0 || return 1;fi
- if [ $((want & 2)) -ne 0 ] && [ $((have & 2)) -eq 0 ];then put_val aod_switch 0 || return 1;fi
- echo "$want" >aod.applied
+ read_applied;want=$1
+ for bit in 1 2;do
+  key=aod_display_mode
+  if [ "$bit" = 2 ];then key=aod_switch;fi
+  if [ $((applied & bit)) -ne 0 ] && [ $((want & bit)) -eq 0 ];then
+   current=$(get_val "$key") || return 1
+   case "$current" in 0)put_val "$key" 1 || return 1;;1) :;;*)return 1;;esac
+   applied=$((applied - bit))
+   echo "$applied" >aod.next && mv aod.next aod.applied || return 1
+  elif [ $((applied & bit)) -eq 0 ] && [ $((want & bit)) -ne 0 ];then
+   current=$(get_val "$key") || return 1
+   case "$current" in 0)continue;;1) :;;*)return 1;;esac
+   applied=$((applied | bit))
+   echo "$applied" >aod.next && mv aod.next aod.applied || return 1
+   put_val "$key" 0 || return 1
+  fi
+ done
+ return 0
 }
 apply_period(){
  [ -f aod.enabled ] && [ ! -e disable ] || return 0
@@ -94,6 +107,8 @@ case "$1" in
  read|resume)
   if [ -f aod.enabled ] && [ ! -e disable ];then
    apply_period || exit 73
+  elif [ ! -f aod.enabled ] && grep -qs "^[123]$" aod.applied;then
+   reconcile 0 || exit 73
   fi;;
  on)
   [ ! -e disable ] || exit 62
@@ -101,7 +116,7 @@ case "$1" in
   if [ ! -f aod.conf ];then printf '%s %s %s\n' "$start" "$end" "$mask" >aod.conf || exit 73;fi
   rm -f aod.period
   touch aod.enabled || exit 73
-  if ! apply_period;then rm -f aod.enabled;exit 73;fi
+  if ! apply_period;then rm -f aod.enabled;reconcile 0 || exit 78;exit 73;fi
   ;;
  preset)
   [ ! -e disable ] || exit 62
@@ -109,14 +124,15 @@ case "$1" in
   load_conf
   printf '%s %s %s\n' "$start" "$end" "$mask" >aod.conf || exit 73
   touch aod.enabled || exit 73
-  if ! apply_period;then rm -f aod.enabled;exit 73;fi
+  if ! apply_period;then rm -f aod.enabled;reconcile 0 || exit 78;exit 73;fi
   ;;
  off)
   load_conf
+  rm -f aod.enabled || exit 73
   reconcile 0 || exit 73
   rm -f aod.enabled aod.period aod.applied || exit 73;;
  pause)
-  if [ -f aod.enabled ];then
+  if [ -f aod.enabled ] || grep -qs "^[123]" aod.applied;then
    load_conf
    reconcile 0 || exit 73
    rm -f aod.period || exit 73

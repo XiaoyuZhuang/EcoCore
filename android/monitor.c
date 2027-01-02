@@ -162,16 +162,15 @@ static int drift(void){
     if(scan("low.a","%*s %d",&a)==1&&number(CPU "0/scaling_max_freq")>a)return 1;
     if(scan("low.b","%*s %d",&b)==1&&number(CPU "6/scaling_max_freq")>b)return 1;
     if(exists("low.g")){
-        int mhz,table[]={726,646,578,539,500,461,422,382,342};
-        if(scan("tuning","%*s %*d %*d %d",&mhz)!=1)mhz=500;
-        for(int i=0;i<9;i++)if(mhz==table[i]&&number(GPU)<5+i)return 1;
+        int slot;
+        if(scan("low.g","%*s %d",&slot)==1 && slot>=0 && slot<64 && number(GPU)<slot)return 1;
     }
     return 0;
 }
 static int validHz(int hz){return hz==60||hz==90||hz==120||hz==185;}
 static int display(void){
     int fd=-1,held=0,dirty=1,prev=-1,applied=-1,state=-1,rr=0,cpu=0,gpu=0,hi=0,lo=60;
-    ms released=now(),delay=200,check=0;
+    ms released=now(),delay=200,check=0,hzRetry=0,capRetry=0;
     startFeed(&screen);
     inotify_add_watch(changes,POWER,IN_MOVED_TO|IN_DELETE|IN_CLOSE_WRITE);
     while(!stopped){
@@ -182,18 +181,24 @@ static int display(void){
                strcmp(id,boot)||!(rr||cpu||gpu))break;
             if(scan("display.cfg","%lf%d%d",&d,&hi,&lo)!=3||!(d>=.05&&d<=300)||
                !validHz(lo)||(hi&&!validHz(hi))){
-                hi=0;lo=60;d=.2;
+                if(rr)save("display.warning","刷新率配置无效，已暂停接管\n");
+                rr=0;hi=0;lo=60;d=.2;
+            }else if(!rr){
+                unlink("display.warning");
             }
             delay=(ms)(d*1000+.5);
             if(dirty&&applied)applied=-1;   /* re-pin after a config change */
         }
         int active=screenOn(),off=active==0;
-        if(prev!=off||dirty||(off&&t>=check&&drift())){
-            if(run("adaptive.sh","native-caps",off)){
-                save("phase","cap-error\n");dirty=1;state=-1;
-                if(waitEvent(-1,now()+3000,"adaptive.cfg")<0)return 1;
-                continue;
-            }
+        /* A failed CPU/GPU restore must never strand a display override. */
+        if(dirty||prev!=off){capRetry=0;hzRetry=0;}
+        if((rr!=1||off)&&applied!=0&&t>=hzRetry){
+            if(run("adaptive.sh","native-hz",0)){
+                save("hz.warning","刷新率释放未确认，将重试\n");hzRetry=t+15000;
+            }else {applied=0;hzRetry=0;unlink("hz.warning");}
+        }
+        if(prev!=off||dirty||(capRetry?t>=capRetry:(off&&t>=check&&drift()))){
+            capRetry=run("adaptive.sh","native-caps",off)?now()+30000:0;
             if(prev!=off)check=0;
             prev=off;
         }
@@ -202,22 +207,37 @@ static int display(void){
            target 0 the vendor's own adaptive behaviour must stay untouched. */
         int recheck=t>=check;
         if(recheck)check=t+(off?1500:15000);
-        if(!rr||off){
+        if(rr!=1||off||t<hzRetry){
             if(fd>=0){close(fd);fd=-1;}held=0;
         }else if(fd<0){
-            fd=touchDevice();if(fd<0)return 1;
-            held=pressed(fd);released=now();
+            fd=touchDevice();
+            if(fd<0){
+                save("display.warning","触摸设备不可用，已暂停刷新率接管\n");
+                hzRetry=t+30000;
+                if(run("adaptive.sh","native-hz",0))save("hz.warning","刷新率释放未确认，将重试\n");
+                applied=-1;
+            }else {held=pressed(fd);released=now();hzRetry=0;applied=-1;}
         }
         int idle=fd>=0&&!held&&now()>=released+delay;
         int target=fd<0?0:idle?lo:hi;
         if(recheck&&target)applied=-1;   /* vendor may have pushed the mode back */
-        if(target!=applied){
-            if(run("adaptive.sh","native-hz",target)){save("phase","hz-error\n");return 1;}
-            applied=target;
+        if(target!=applied&&t>=hzRetry){
+            if(run("adaptive.sh","native-hz",target)){
+                save("display.warning","刷新率未通过校验，已暂停接管\n");
+                if(run("adaptive.sh","native-hz",0))save("hz.warning","刷新率释放未确认，将重试\n");
+                applied=-1;hzRetry=t+30000;
+                if(fd>=0){close(fd);fd=-1;}held=0;
+            }else {
+                applied=target;hzRetry=0;
+                if(rr&&!off)unlink("display.warning");
+                if(!target)unlink("hz.warning");
+            }
         }
         int next=off?2:idle?1:0;
         if(state!=next){save("phase","%s\n",off?"off":idle?"idle":"active");state=next;}
         ms wake=earlier(check,checkScreen);
+        if(capRetry)wake=earlier(wake,capRetry);
+        if(hzRetry>t)wake=earlier(wake,hzRetry);
         if(fd>=0&&!idle&&!held)wake=earlier(wake,released+delay);
         int ev=waitEvent(fd,wake,"adaptive.cfg");
         if(ev<0)return 1;
@@ -480,7 +500,7 @@ static int aod(void){
 int main(int argc,char **argv){
     umask(077);
     if(argc!=2||getuid()!=0||chdir(ROOT)||scan("/proc/sys/kernel/random/boot_id","%63s",boot)!=1)return 1;
-    if(!strcmp(argv[1],"version")){puts("eco-monitor-1154");return 0;}
+    if(!strcmp(argv[1],"version")){puts("eco-monitor-203");return 0;}
     setenv("PATH","/system/bin:/system/xbin",1);
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,stop);signal(SIGINT,stop);
     timer=timerfd_create(CLOCK_BOOTTIME,TFD_CLOEXEC);

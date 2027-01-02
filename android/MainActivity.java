@@ -16,7 +16,7 @@ import org.json.*;
 public final class MainActivity extends Activity {
     static final String SITE="https://eco.invalid/", MODULE="/data/adb/modules/AppOpt", OWN="/data/adb/ecocore-apk";
     final ExecutorService localIO=Executors.newSingleThreadExecutor();
-    final ExecutorService worker=Executors.newSingleThreadExecutor();
+    static final ExecutorService worker=Executors.newSingleThreadExecutor();
     final LruCache<String,byte[]> icons=new LruCache<>(512);
     File iconDir;
     WebView view;
@@ -171,13 +171,35 @@ public final class MainActivity extends Activity {
             String result=screenPreset(mode);mode=result.split("\n",2)[0];
             if(mode.equals("standalone")||mode.equals("off")||mode.equals("incomplete"))root=OWN;
             else throw new Failure(60);
-            if(root!=null)try{ScaleBatch.protectSelf(this);}catch(Exception ex){
+            if(mode.equals("incomplete")){
+                try{call("master","off","");mode="off";result="off";}
+                catch(Exception ex){result="incomplete\n部分设置仍未恢复，请重试关闭";}
+            }
+            if(root!=null)try{
+                ScaleSwitch.init(this);
+                if(android.os.Build.VERSION.SDK_INT>=33){
+                    ScaleSwitch.recover(this);
+                    String txn=ScaleBatch.prefs(this).getString("switchTxn","");
+                    if(!txn.isEmpty()){
+                        boolean resume=txn.startsWith("1")&&mode.equals("standalone");
+                        ScaleSwitch.change(this,resume,txn.endsWith("1"));
+                    }
+                    ScaleBatch.protectSelf(this);
+                }
+            }catch(Exception ex){
                 android.util.Log.w("EcoScale","self reset",ex);
-                result+="\n应用缩放保护未能核对，请刷新";
+                result+="\n部分应用或输入法缩放未能恢复，请刷新重试";
+            }
+            boolean active=mode.equals("standalone");
+            DarkService.prefs(this).edit().putBoolean("paused",!active).apply();
+            if(!active){
+                DarkService.sync(this);
+                try{ScaleSwitch.change(this,false,true);}
+                catch(Exception ex){result="incomplete\n分辨率尚未完全恢复，请重试关闭";}
             }
             if(mode.equals("standalone")){
                 startHealth();
-                try { aodCommand("resume"); } catch(Exception ignored) {}
+                try { aodCommand("resume"); } catch(Exception failure) { result+="\n息屏显示恢复未确认，请检查屏幕页"; }
                 DarkService.sync(this);
                 new Thread(()->ScaleBatch.sync(getApplicationContext()),"ScaleDefaults").start();
                 try { brightnessCommand("resume"); }
@@ -229,14 +251,45 @@ public final class MainActivity extends Activity {
                 "sh \"$D/cleanup.sh\" force \"$D\" /data/user_de/0/com.ruoqing.freqcap/files/runtime || exit 84";
             return su("exec /data/adb/ksu/bin/busybox nsenter -t 1 -m -- /system/bin/sh -c "+quote(cleanup),null);
         }
-        if(op.equals("master")&&content.matches("on|off")){
+        if(op.equals("inspect"))return su(asset("inspect.sh"),null);
+        if(op.equals("hzInfo"))return su("cd "+OWN+" || exit 60\nfor f in hz.warning display.warning;do if [ -s \"$f\" ];then cat \"$f\";fi;done; echo @caps; for f in cap.warning cpu.warning gpu.warning;do if [ -s \"$f\" ];then cat \"$f\";fi;done",null);
+        if(op.equals("features")){
+            String flags=su("cd "+OWN+" || exit 60\nfor k in caps touch thread refresh idle sleep;do if [ -e $k.off ];then echo $k;cat $k.off;echo end;fi;done\necho done",null);
+            boolean reference="AAP-AN00".equals(Build.MODEL)&&Build.VERSION.SDK_INT>=31&&"SM8850".equals(Build.SOC_MODEL);
+            return (reference?"":"experimental\n")+flags+(!ScaleSwitch.enabled(this)?"\nscale\nend\n":"");
+        }
+        if(op.equals("scalePending"))return ScaleSwitch.pending(this,content.equals("restart")).toString();
+        if(op.equals("feature")&&content.matches("scale [01]")){
+            if(Build.VERSION.SDK_INT<33)throw new Failure(94);
+            if(DarkService.prefs(this).getBoolean("paused",false))throw new Failure(78);
+            if(content.endsWith("1")&&!RenderScale.run("dumpsys platform_compat | grep 'name=DOWNSCALED;'").contains("name=DOWNSCALED;"))throw new Failure(94);
+            ScaleSwitch.change(this,content.endsWith("1"),false);
+            DarkService.sync(this);
+
+            return "";
+        }
+        boolean feature=op.equals("feature")&&content.matches("(thread|caps|sleep|idle|refresh|touch) [01]");
+        if(feature||op.equals("master")&&content.matches("on|off")){
             StringBuilder names=new StringBuilder();
             for(String k:prefs.getAll().keySet())if(k.matches("ecoAllow\\.[A-Za-z0-9_.]+")&&prefs.getBoolean(k,false))names.append(k.substring(9)).append("\n");
             String prep="cd "+OWN+" || exit 60\numask 077\napk="+quote(getApplicationInfo().sourceDir)+"\n"+
                 "for f in master.sh brightness.sh aod.sh doze.sh adaptive.sh super.sh guard.sh power.sh;do /data/adb/ksu/bin/busybox unzip -p \"$apk\" assets/$f > \"$f.part\" && [ -s \"$f.part\" ] && mv \"$f.part\" \"$f\" || exit 65;done\n"+
                 "awk '/^#__ECO_GUARD__/{while ((getline s < \"guard.sh\")>0) print s;next}{print}' power.sh >masterpower.sh || exit 65\n"+
-                "cat >master.allow <<'ECO_END'\n"+names+"ECO_END\nexport apk\nexec sh master.sh "+content;
-            String result=su(prep,null);
+                "cat >master.allow <<'ECO_END'\n"+names+"ECO_END\nexport apk\nexec sh master.sh "+(feature?"feature ":"")+content;
+            if(feature)return su(prep,null);
+            boolean on=content.equals("on");
+            if(!on)DarkService.prefs(this).edit().putBoolean("paused",true).commit();
+            String result;
+            try{result=su(prep,null);}
+            finally{
+                if(!on){
+                    DarkService.sync(this);
+                    try{ScaleSwitch.change(this,false,true);}
+                    catch(Exception ex){throw new Failure(95);}
+                }
+            }
+            if(on)try{ScaleSwitch.change(this,true,true);}
+            catch(Exception ex){result="partial";}
             if(content.equals("on"))startHealth();
             DarkService.prefs(this).edit().putBoolean("paused",content.equals("off")).apply();
             DarkService.sync(this);
@@ -252,7 +305,7 @@ public final class MainActivity extends Activity {
             String body=asset("super.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >super.new <<'ECO_END'\n"+body+"\nECO_END\nmv super.new super.sh || exit 73\nexec sh super.sh "+content,null);
         }
-        if(op.equals("device")&&content.matches("read|display (0|[1-9][0-9]{0,2})([.][0-9]{1,3})? (0|60|90|120|185) (60|90|120|185)|tune [0-9]{6,7} [0-9]{6,7} [0-9]{3}|locks|(rr|cpu|gpu) [01]|input (0|[1-9][0-9]{0,5}|reset)")){
+        if(op.equals("device")&&content.matches("read|display (0|[1-9][0-9]{0,2})([.][0-9]{1,3})? (0|60|90|120|185) (60|90|120|185)|tune [0-9]{6,7} [0-9]{6,7} [0-9]{2,4}|locks|(rr|cpu|gpu) [01]|input (0|[1-9][0-9]{0,5}|reset)")){
             String body=asset("adaptive.sh");
             return su("cd "+OWN+" || exit 60\numask 077\ncat >adaptive.new <<'ECO_END'\n"+body+"\nECO_END\nmv adaptive.new adaptive.sh || exit 73\nexec sh adaptive.sh "+content,null);
         }
@@ -292,7 +345,7 @@ if(op.equals("freqExcept")){
             return out.toString();
         }
 
-        if(op.equals("power")&&content.matches("read|reset|apply [0-9]{6,7} [0-9]{6,7} [0-9]{1,4} (0|1|15|16) [0-3] [0-9]{6,7} [1-9][0-9]{2,4} [01]")){
+        if(op.equals("power")&&content.matches("read|reset|apply [0-9]{6,7} [0-9]{6,7} [0-9]{1,4} (0|1|15|16|1[0-5][0-9]|16[0-3]) [0-3] [0-9]{6,7} [1-9][0-9]{2,4} [01]")){
             return su("apk="+quote(getApplicationInfo().sourceDir)+"\nset -- "+content+"\n"+asset("power.sh").replace("#__ECO_GUARD__",asset("guard.sh")),null);
         }
         String prefix="cd "+root+" || exit 64\n[ ! -e disable ] && [ ! -e remove ] || exit 62\n";
@@ -344,6 +397,18 @@ if(op.equals("freqExcept")){
         android.app.AlertDialog dlg=b.setTitle("深度待机").setView(scroll).setNegativeButton("取消",null)
             .setNeutralButton("白名单",(d,w)->allowList()).setPositiveButton("保存",null).create();
         dlg.setCanceledOnTouchOutside(true);dlg.show();
+        int bg=isNight()?0xff1c211f:0xffffffff,fg=isNight()?0xffedf5f2:0xff152b27;
+        int accent=isNight()?0xff78dfac:0xff106549;
+        Window win=dlg.getWindow();
+        win.setBackgroundDrawable(pill(bg,28));win.setGravity(Gravity.BOTTOM);win.setDimAmount(.58f);
+        win.setLayout(getResources().getDisplayMetrics().widthPixels-px(24),-2);
+        scroll.setBackgroundColor(bg);box.setBackgroundColor(bg);scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hint.setTextColor(isNight()?0xffb2bfb9:0xff546860);timer.setTextColor(fg);unit.setTextColor(fg);
+        for(int i=0;i<modes.getChildCount();i++){
+            android.widget.RadioButton r=(android.widget.RadioButton)modes.getChildAt(i);
+            r.setTextColor(fg);r.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
+        }
+        for(int i=-3;i<=-1;i++)dlg.getButton(i).setTextColor(accent);
         dlg.getButton(-1).setOnClickListener(v->{
             int choice=modes.indexOfChild(modes.findViewById(modes.getCheckedRadioButtonId()));
             int seconds=delay;
@@ -662,7 +727,7 @@ if(op.equals("freqExcept")){
                 int status=0;String out="";
                 try{out=op.equals("spellings")?AppSearch.index(data):op.equals("threadLabels")?labels(data):call(op,data,hash);}catch(Failure e){status=e.code;}catch(Exception e){
                     android.util.Log.e("EcoBridge","Failed operation "+op,e);
-                    status=op.equals("freqExcept")?81:op.startsWith("scale")?91:op.equals("renderScale")?92:60;
+                    status=op.equals("master")||op.equals("feature")?78:op.equals("freqExcept")?81:op.startsWith("scale")?91:op.equals("renderScale")?92:60;
                 }
                 String code="ecoReply("+id+","+status+","+JSONObject.quote(out)+")";
                 runOnUiThread(()->{if(!isDestroyed())view.evaluateJavascript(code,null);});
@@ -672,5 +737,5 @@ if(op.equals("freqExcept")){
     @Override public void onBackPressed(){
         view.evaluateJavascript("(()=>{if(document.getElementById('batchConfirm')?.open){document.getElementById('batchConfirm').close('cancel');return true}if(document.getElementById('chooseApps')?.open){document.getElementById('chooseApps').close();return true}if(typeof restoring!=='undefined'&&restoring)return true;if(document.body.classList.contains('paused'))return false;if($('prefs').open){$('prefs').close();return true}if($('sheet').open){if(!busy)$('sheet').close();return true}if(busy)return true;if(dirty())return !confirm('退出并放弃未保存的修改？');if(!$('power').hidden){page(textMode);return true}if(!$('editor').hidden){page(false);return true}if(multi){$('multi').click();return true}return false})()",v->{if("false".equals(v))finish();});
     }
-    @Override protected void onDestroy(){updates.destroy();localIO.shutdown();worker.shutdown();view.removeJavascriptInterface("Eco");view.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){updates.destroy();localIO.shutdown();view.removeJavascriptInterface("Eco");view.destroy();super.onDestroy();}
 }

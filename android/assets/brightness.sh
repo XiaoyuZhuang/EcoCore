@@ -74,6 +74,7 @@ case "$1" in
   write_config "$@"
   action=set;;
  revive)
+  if [ "$en" = 0 ] && ! running;then restore || exit 88;fi
   if [ "$en" = 1 ] && [ ! -e disable ] && ! running;then
    export CLASSPATH="$apk"
    nohup "$bb" setsid "$bb" flock -n brightness.lock /system/bin/sh /data/adb/ecocore-apk/brightness.sh worker </dev/null >/dev/null 2>&1 &

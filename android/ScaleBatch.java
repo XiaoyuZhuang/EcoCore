@@ -8,7 +8,7 @@ import org.json.*;
 
 final class ScaleBatch {
  static SharedPreferences prefs(Context c){return c.getSharedPreferences("renderDefaults",0);}
- static int level(Context c){return prefs(c).getInt("level",55);}
+ static int level(Context c){return prefs(c).getInt("level",100);}
  static Set<String> packages(Context c)throws Exception{
   Set<String> targets=new TreeSet<>();
   for(ApplicationInfo app:c.getPackageManager().getInstalledApplications(0))
@@ -18,10 +18,12 @@ final class ScaleBatch {
  }
  static Map<String,Set<String>> snapshot()throws Exception{
   Map<String,Set<String>> out=new HashMap<>();
+  boolean sawBase=false,sawRatio=false;
   Pattern key=Pattern.compile("name=(DOWNSCALED|DOWNSCALE_[0-9]+|DOWNSCALED_INVERSE);");
   for(String line:RenderScale.run("dumpsys platform_compat | grep 'name=DOWNSCALE'").split("\n")){
    Matcher m=key.matcher(line);if(!m.find())continue;
    String change=m.group(1);
+   sawBase|=change.equals("DOWNSCALED");sawRatio|=change.equals("DOWNSCALE_50");
    if(!line.contains("packageOverrides={")){if(line.contains("rawOverrides="))throw new IOException();continue;}
    int start=line.indexOf("packageOverrides={")+"packageOverrides={".length();
    int end=line.indexOf('}',start);
@@ -32,6 +34,7 @@ final class ScaleBatch {
     if(kv.length==2&&kv[1].equals("true"))out.computeIfAbsent(kv[0],k->new TreeSet<>()).add(change);
    }
   }
+  if(!sawBase||!sawRatio)throw new IOException("Incomplete scale table");
   return out;
  }
  static final String INPUT="com.tencent.wetype";
@@ -41,6 +44,7 @@ final class ScaleBatch {
  static String catalog(Context c)throws Exception{
   Map<String,Set<String>> current=null;
   try{current=snapshot();}catch(Exception ignored){}
+  Set<String> keyboards=ScaleSwitch.keyboards(c);
   JSONArray list=new JSONArray();
   for(ApplicationInfo app:c.getPackageManager().getInstalledApplications(0)){
    String id=app.packageName;
@@ -54,7 +58,7 @@ final class ScaleBatch {
     int level=100;
     if(have.contains("DOWNSCALED"))
      for(int n:RenderScale.levels)if(n<100&&have.contains("DOWNSCALE_"+n)){level=n;break;}
-    if(!have.contains("DOWNSCALED_INVERSE"))status=protectedInput(id,have)?"100% · 保留":level+"%";
+    if(!have.contains("DOWNSCALED_INVERSE"))status=keyboards.contains(id)&&!have.contains("DOWNSCALED")?"100% · 保留":level+"%";
    }
    list.put(new JSONObject().put("name",self?"EcoCore":label).put("pkg",id).put("status",status));
   }
@@ -63,14 +67,31 @@ final class ScaleBatch {
  static synchronized void protectSelf(Context c)throws Exception{
   if(android.os.Build.VERSION.SDK_INT<33)return;
   SharedPreferences p=prefs(c);
-  resetSelf(c,p);
-  // Older releases applied the global scale to the keyboard as well.
-  if(!p.getBoolean("keyboardDefault45",false)){
-   Set<String> input=snapshot().getOrDefault(INPUT,Collections.emptySet());
-   if(level(c)!=100&&input.size()==2&&input.contains("DOWNSCALED")&&input.contains("DOWNSCALE_"+level(c))&&RenderScale.valid(c,INPUT)){
-    RenderScale.write(c,INPUT,RenderScale.read(c,INPUT),100);
+  synchronized(RenderScale.class){
+   if(!"0".equals(RenderScale.run("am get-current-user").trim()))throw new IOException();
+   if(p.contains("known"))resetSelf(c,p);
+   Set<String> keys=ScaleSwitch.keyboards(c);
+   Set<String> owned=new HashSet<>(p.getStringSet("owned202",Collections.emptySet()));
+   keys.retainAll(owned);
+   if(keys.isEmpty())return;
+   Map<String,Set<String>> current=snapshot();
+   boolean failed=false;
+   for(String id:keys){
+    if(!RenderScale.valid(c,id))continue;
+    try{
+     Set<String> rules=current.getOrDefault(id,Collections.emptySet());
+     int last=p.getInt("last."+id,level(c));
+     if(!rules.isEmpty()){
+      if(!ScalePolicy.owned(rules,last))continue;
+      ScaleSwitch.remember(c,Collections.singleton(id));
+      ScaleSwitch.begin(c,current,Collections.singleton(id),100);
+      RenderScale.write(c,id,RenderScale.read(c,id),100);
+     }
+     ScaleSwitch.track(c,Collections.singleton(id),100);
+     if(!p.edit().remove("scaleTxn").commit())throw new IOException();
+    }catch(Exception ex){failed=true;ScaleSwitch.recover(c);}
    }
-   p.edit().putBoolean("keyboardDefault45",true).apply();
+   if(failed)throw new IOException();
   }
  }
  static void resetSelf(Context c,SharedPreferences p)throws Exception{
@@ -100,12 +121,13 @@ final class ScaleBatch {
   Map<Integer,List<String>> byUid=new HashMap<>();
   for(ApplicationInfo a:c.getPackageManager().getInstalledApplications(0))
    byUid.computeIfAbsent(a.uid,k->new ArrayList<>()).add(a.packageName);
+  Set<String> ime=ScaleSwitch.keyboards(c);
   Map<String,Integer> eligible=new TreeMap<>();
   for(int uid:live){
    List<String> names=byUid.get(uid);
    if(uid<10000||uid>=20000||uid==android.os.Process.myUid()||names==null||names.size()!=1)continue;
    String id=names.get(0);
-   if(!id.equals(INPUT)&&RenderScale.valid(c,id)&&c.getPackageManager().getLaunchIntentForPackage(id)!=null)eligible.put(id,uid);
+   if(!ime.contains(id)&&RenderScale.valid(c,id)&&c.getPackageManager().getLaunchIntentForPackage(id)!=null)eligible.put(id,uid);
   }
   return eligible;
  }
@@ -137,7 +159,7 @@ final class ScaleBatch {
   }
   return rows;
  }
- static void restartRunning(Context c,Set<String> verified,Set<String> selected,JSONObject result)throws Exception{
+ static void restartRunning(Context c,Set<String> verified,Set<String> selected,JSONObject result,boolean recovery)throws Exception{
   JSONObject log=new JSONObject();
   for(String id:selected)log.put(id,"skip");
   prefs(c).edit().putString("restartLog",log.toString()).commit();
@@ -146,12 +168,14 @@ final class ScaleBatch {
   boolean launched=false;
   try{
    for(String id:verified){
-    if(!unlocked(c)||DarkService.prefs(c).getBoolean("paused",false))break;
+    if(!unlocked(c)||(!recovery&&!ScaleSwitch.enabled(c)))break;
     try{
      Intent intent=c.getPackageManager().getLaunchIntentForPackage(id);
      ComponentName component=intent==null?null:intent.getComponent();
      if(component==null||!id.equals(component.getPackageName())||!component.flattenToString().matches("[A-Za-z0-9_.$/]+"))continue;
-     if(!RenderScale.valid(c,id)||!running().contains(live.get(id)))continue;
+     if(!RenderScale.valid(c,id)||!running().contains(live.get(id))||ScaleSwitch.keyboards(c).contains(id)
+         ||c.getPackageManager().getApplicationInfo(id,0).uid!=live.get(id)
+         ||!"0".equals(RenderScale.run("am get-current-user").trim()))continue;
      log.put(id,"unknown");
      prefs(c).edit().putString("restartLog",log.toString()).commit();
      launched=true;
@@ -172,7 +196,9 @@ final class ScaleBatch {
  }
  static String batch(Context c,int n,boolean automatic,Set<String> selected)throws Exception{
   synchronized(RenderScale.class){
+   ScaleSwitch.recover(c);
    SharedPreferences p=prefs(c);
+   if(!ScaleSwitch.enabled(c))throw new IOException();
    if(automatic)n=level(c);
    final int goal=n;
    if(!Arrays.stream(RenderScale.levels).anyMatch(v->v==goal)||DarkService.prefs(c).getBoolean("paused",false))throw new IOException();
@@ -185,11 +211,19 @@ final class ScaleBatch {
    String supported=RenderScale.run("dumpsys platform_compat | grep 'name=DOWNSCALE' | cut -d';' -f2");
    if(!supported.contains("name=DOWNSCALED\n")||!supported.contains("name=DOWNSCALE_"+(n==100?55:n)+"\n"))throw new IOException();
    Map<String,Set<String>> old=snapshot();
-   if(n!=100&&protectedInput(INPUT,old.getOrDefault(INPUT,Collections.emptySet())))targets.remove(INPUT);
+   targets.removeAll(ScaleSwitch.keyboards(c));
    Set<String> want=new HashSet<>();
    if(n!=100){want.add("DOWNSCALED");want.add("DOWNSCALE_"+n);}
    StringBuilder sh=new StringBuilder();
    Set<String> skipped=new TreeSet<>();
+   Set<String> changed=new TreeSet<>();
+   for(String id:targets){
+    Set<String> prior=old.getOrDefault(id,Collections.emptySet());
+    if(!prior.equals(want)&&!prior.contains("DOWNSCALED_INVERSE")&&(!automatic||prior.isEmpty()))changed.add(id);
+   }
+   if(!"0".equals(RenderScale.run("am get-current-user").trim()))throw new IOException();
+   ScaleSwitch.remember(c,changed);
+   ScaleSwitch.begin(c,old,changed,n);
    for(String id:targets){
     Set<String> have=old.getOrDefault(id,Collections.emptySet());
     if(have.contains("DOWNSCALED_INVERSE")||(automatic&&!have.isEmpty())){skipped.add(id);continue;}
@@ -203,19 +237,34 @@ final class ScaleBatch {
    Map<String,Set<String>> after=snapshot();
    JSONArray failed=new JSONArray();
    for(String id:targets)if(!after.getOrDefault(id,Collections.emptySet()).equals(want)&&!(automatic&&skipped.contains(id)))failed.put(id);
-   p.edit().putInt("level",goal).putStringSet("known",all).apply();
-   JSONObject result=new JSONObject().put("total",targets.size()).put("failed",failed).put("level",goal);
+   Set<String> applied=new HashSet<>(changed);
+   for(int i=0;i<failed.length();i++)applied.remove(failed.getString(i));
+   if(failed.length()>0)ScaleSwitch.recover(c);
+   else{
+    ScaleSwitch.track(c,applied,n);
+    if(!p.edit().remove("scaleTxn").commit())throw new IOException();
+   }
+   Set<String> owned=new HashSet<>(p.getStringSet("owned202",Collections.emptySet()));
+   for(String id:targets)if(after.getOrDefault(id,Collections.emptySet()).isEmpty())owned.remove(id);
+   SharedPreferences.Editor updated=p.edit().putStringSet("owned202",owned).putStringSet("known",all);
+   if(!automatic){
+    if(failed.length()==0)updated.putInt("level",goal);
+    updated.putBoolean("auto202",failed.length()==0&&goal!=100);
+   }
+   updated.apply();
+   JSONObject result=new JSONObject().put("total",targets.size()).put("failed",failed).put("level",level(c));
    if(!automatic&&!selected.isEmpty()){
     Set<String> verified=new TreeSet<>(targets);
-    verified.retainAll(selected);verified.removeAll(skipped);
+    verified.retainAll(changed);verified.retainAll(selected);verified.removeAll(skipped);
     for(int i=0;i<failed.length();i++)verified.remove(failed.getString(i));
-    try{restartRunning(c,verified,selected,result);}catch(Exception ex){result.put("report",report(c));}
+    try{restartRunning(c,verified,selected,result,false);}catch(Exception ex){result.put("report",report(c));}
    }
    return result.toString();
   }
  }
  static void sync(Context c){
   if(android.os.Build.VERSION.SDK_INT<33)return;
-  try{batch(c,55,true,Collections.emptySet());}catch(Exception e){android.util.Log.w("EcoScale","Default unavailable",e);}
+  if(!prefs(c).getBoolean("auto202",false)||!ScaleSwitch.enabled(c))return;
+  try{batch(c,100,true,Collections.emptySet());}catch(Exception e){android.util.Log.w("EcoScale","Default unavailable",e);}
  }
 }

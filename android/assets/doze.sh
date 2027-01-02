@@ -57,7 +57,7 @@ if [ "$1" = worker ];then
   if [ "$(cmd deviceidle get force 2>&1)" != false ] || ! eligible;then echo denied >doze.phase;continue;fi
   prefs
   [ "$mode" = 2 ] && [ ! -f disable ] || exit 0
-  echo "$boot" >doze.own || exit 1
+  echo "$boot" >doze.tmp && mv doze.tmp doze.own || exit 1
   # Always release forced mode immediately. Keep screen and charging exits under Android control.
   timeout 4 cmd deviceidle force-idle deep 2>&1 |cat >/dev/null
   unlock || continue
@@ -70,6 +70,7 @@ if [ "$1" = worker ];then
 fi
 prefs
 if [ "$1" = revive ];then
+ if ! alive;then unlock || exit 73;fi
  if [ "$mode" = 2 ] && [ ! -e disable ] && ! alive;then
   nohup "$bb" setsid "$bb" flock -n doze.lock sh /data/adb/ecocore-apk/doze.sh worker </dev/null >/dev/null 2>&1 &
  fi
@@ -93,12 +94,12 @@ if [ "$1" = set ];then
   rm -f owns.sleep
  fi
  if [ "$2" = 1 ] && [ "$mode" != 1 ];then
-  touch owns.sleep
+  touch owns.sleep || exit 73
   settings put global device_idle_constants "$mild"
   sleep .5
   if [ "$(dumpsys deviceidle |grep -Ec '^ +(inactive_to|idle_after_inactive_to)=\+20s0ms')" != 2 ];then
    if [ "$(settings get global device_idle_constants)" = "$mild" ];then settings delete global device_idle_constants >/dev/null;fi
-   rm -f owns.sleep
+   [ "$(settings get global device_idle_constants)" != "$mild" ] && rm -f owns.sleep
    exit 73
   fi
  fi
@@ -110,7 +111,7 @@ if [ "$1" = set ];then
   echo waiting >doze.phase
   nohup "$bb" setsid "$bb" flock -n doze.lock sh /data/adb/ecocore-apk/doze.sh worker </dev/null >/dev/null 2>&1 &
   sleep .45
-  alive || exit 73
+  alive || { echo "$boot 0 $3" >doze.cfg;exit 73; }
  fi
 fi
 phase=normal

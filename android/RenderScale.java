@@ -55,12 +55,21 @@ final class RenderScale {
   if(check.value()!=n||check.enabled!=(n!=100)||check.sizes.size()!=(n==100?0:1))throw new IOException();
  }
  static synchronized void apply(Context c,String id,int n,boolean reopen)throws Exception{
-  if(!Arrays.stream(levels).anyMatch(x->x==n)||DarkService.prefs(c).getBoolean("paused",false))throw new IOException();
+  if(!ScaleSwitch.enabled(c)||!Arrays.stream(levels).anyMatch(x->x==n)||DarkService.prefs(c).getBoolean("paused",false))throw new IOException();
+  ScaleSwitch.recover(c);
+  if(ScaleSwitch.keyboards(c).contains(id)&&(n!=100||reopen))throw new IOException();
   Intent launch=c.getPackageManager().getLaunchIntentForPackage(id);
   if(reopen&&(launch==null||launch.getComponent()==null))throw new IOException();
   State old=read(c,id);
-  if(old.value()==n)return;
-  try{write(c,id,old,n);}catch(Exception e){write(c,id,read(c,id),old.value());throw e;}
+  if(old.value()==n&&old.sizes.size()==(n==100?0:1)&&old.enabled==(n!=100))return;
+  if(!"0".equals(run("am get-current-user").trim()))throw new IOException();
+  ScaleSwitch.remember(c,Collections.singleton(id));
+  ScaleSwitch.begin(c,ScaleBatch.snapshot(),Collections.singleton(id),n);
+  try{
+   write(c,id,old,n);
+   ScaleSwitch.track(c,Collections.singleton(id),n);
+   if(!ScaleBatch.prefs(c).edit().remove("scaleTxn").commit())throw new IOException();
+  }catch(Exception e){ScaleSwitch.recover(c);throw e;}
   if(reopen){
    String component=launch.getComponent().flattenToString();
    if(!component.matches("[A-Za-z0-9_.$/]+"))throw new IOException();
@@ -73,7 +82,7 @@ final class RenderScale {
  volatile String target="";
  boolean saving;
  RenderScale(DarkService service){d=service;}
- boolean enabled(){return d.p.getBoolean("scaleBar",false)&&!d.p.getBoolean("paused",false)&&android.provider.Settings.canDrawOverlays(d);}
+ boolean enabled(){return ScaleSwitch.enabled(d)&&d.p.getBoolean("scaleBar",false)&&!d.p.getBoolean("paused",false)&&android.provider.Settings.canDrawOverlays(d);}
  void track(String id){
   String next=enabled()&&d.allowed(id)&&valid(d,id)?id:"";
   if(!target.equals(next))d.ui.post(()->show(next));

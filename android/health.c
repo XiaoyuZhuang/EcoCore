@@ -47,7 +47,7 @@ static int unlocked(const char *name){
  if(fd<0)return errno==ENOENT;
  int free=flock(fd,LOCK_EX|LOCK_NB)==0;close(fd);return free;
 }
-enum {GUARD,PRESSURE,DISPLAY,DOZE,SUPER,AOD,BRIGHT,OPT,N};
+enum {GUARD,PRESSURE,DISPLAY,DOZE,SUPER,AOD,BRIGHT,OPT,ROLLBACK,TOUCH,THREADSTOP,N};
 static const struct Task {const char *name,*lock,*script,*action,*pid;} task[N]={
  {"guard",P "guard.lock","health.power","recover",P "guard.pid"},
  {"pressure",P "pressure.lock","health.power","recover",P "pressure.pid"},
@@ -56,7 +56,10 @@ static const struct Task {const char *name,*lock,*script,*action,*pid;} task[N]=
  {"super","super.lock","super.sh","revive","super.pid"},
  {"aod","aod.native.lock","aod.sh","resume",NULL},
  {"brightness","brightness.lock","brightness.sh","revive",NULL},
- {"appopt",NULL,"service.sh","",NULL}
+ {"appopt",NULL,"service.sh","",NULL},
+ {"rollback",P "control.lock","health.power","recover",NULL},
+ {"touch","input.lock","adaptive.sh","recover-input",NULL},
+ {"thread-stop","thread.lock","master.sh","recover-thread",NULL}
 };
 static struct pollfd fds[N+2];
 static int pidfdOK=1, retries[N];
@@ -70,14 +73,17 @@ static int pidfd(int pid){
 static int enabled(int i){
  int a=0,b=0,c=0;char tag[64];
  switch(i){
+ case TOUCH:return exists("input.txn");
+ case THREADSTOP:return exists("thread.pending")&&exists("thread.off");
+ case ROLLBACK:return exists(P "rollback203")||exists(P "changing");
  case GUARD:return !exists(P "changing")&&scan(P "applied","%63s %*d %*d %*d %*d %*d %d %d",tag,&a,&b)==3&&!strcmp(tag,boot)&&a>0&&b>0;
  case PRESSURE:return enabled(GUARD)&&scan(P "pressure.cfg","%63s %d",tag,&a)==2&&!strcmp(tag,boot)&&a>0;
- case DISPLAY:return scan("adaptive.cfg","%63s %d %d %d",tag,&a,&b,&c)==4&&!strcmp(tag,boot)&&(a||b||c);
- case DOZE:return scan("doze.cfg","%63s %d",tag,&a)==2&&!strcmp(tag,boot)&&a==2;
- case SUPER:return scan("super.cfg","%63s %d",tag,&a)==2&&!strcmp(tag,boot)&&a>0;
- case AOD:return exists("aod.enabled");
- case BRIGHT:return scan("curve.cfg","%d",&a)==1&&a==1;
- default:return !access("AppOpt",X_OK);
+ case DISPLAY:return exists("hz.owned")||exists("low.hz")||exists("low.a")||exists("low.b")||exists("low.g")||(scan("adaptive.cfg","%63s %d %d %d",tag,&a,&b,&c)==4&&!strcmp(tag,boot)&&(a||b||c));
+ case DOZE:return exists("doze.own")||(scan("doze.cfg","%63s %d",tag,&a)==2&&!strcmp(tag,boot)&&a==2);
+ case SUPER:return exists("super.owned")||scan("super.frozen","%d",&a)==1||(scan("super.cfg","%63s %d",tag,&a)==2&&!strcmp(tag,boot)&&a>0);
+ case AOD:return exists("aod.enabled")||(scan("aod.applied","%d",&a)==1&&a>0&&a<=3);
+ case BRIGHT:return exists("curve.owned")||exists("rgb.owned")||(scan("curve.cfg","%d",&a)==1&&a==1);
+ default:return !exists("thread.off")&&!access("AppOpt",X_OK);
  }
 }
 static void drop(int i){if(fds[i].fd>=0)close(fds[i].fd);fds[i].fd=-1;}
@@ -134,6 +140,7 @@ static void check(void){
  int opt=discover(pidfdOK&&want[AOD]&&fds[AOD].fd<0,pidfdOK&&want[BRIGHT]&&fds[BRIGHT].fd<0);
  for(int i=0;i<N&&valid();i++){
   if(!want[i])continue;
+  if(i==ROLLBACK&&!unlocked(task[i].lock)){sooner(now()+5000);continue;}
   if(i==OPT?!opt:unlocked(task[i].lock)){
    drop(i);
    if(i==PRESSURE&&(exists(P "guard.pause")||unlocked(task[GUARD].lock)))continue;
@@ -150,7 +157,7 @@ static int events(void){
    if(!ev->len){flags|=2;continue;}
    const char *s=ev->name;
    if(!strcmp(s,"phase")||!strcmp(s,"curve.status"))flags|=1;
-   else if(!strcmp(s,"disable")||!strcmp(s,"applied")||!strcmp(s,"guard.pause")||
+   else if(!strcmp(s,"input.txn")||!strcmp(s,"thread.pending")||!strcmp(s,"rollback203")||!strcmp(s,"changing")||!strcmp(s,"thread.off")||!strcmp(s,"disable")||!strcmp(s,"applied")||!strcmp(s,"guard.pause")||
     !strcmp(s,"aod.enabled")||strstr(s,".cfg"))flags|=2;
   }
  }

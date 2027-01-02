@@ -8,8 +8,17 @@ if not engine.is_file():
 if not engine.read_bytes().startswith(b'\x7fELF'):
  raise SystemExit('AppOpt 引擎必须为 ELF 可执行文件。')
 Path('assets/engine').mkdir(parents=True,exist_ok=True)
+
+gpu_profile=Path('policy/gpu_profile.sh').read_text('utf8')
+for name in ('power','guard','adaptive','inspect'):
+ src=Path('policy',name+'.sh').read_text('utf8')
+ assert src.count('#__GPU_PROFILE__')==1
+ Path('assets',name+'.sh').write_text(src.replace('#__GPU_PROFILE__',gpu_profile),'utf8',newline='\n')
+
 for f in 'AppOpt sync-apps.sh watch.sh service.sh release-auto.sh system-policy.conf module.prop exceptions.conf'.split():
  b=(engine if f=='AppOpt' else base/f).read_bytes()
+ if f=='service.sh':b=b.replace(b'MODDIR=$PWD',b'[ ! -e thread.off ] && [ ! -e disable ] || exit 0\nMODDIR=$PWD').replace(b'if [ -z "$(instances)" ];then',b'if [ ! -e thread.off ] && [ ! -e disable ] && [ -z "$(instances)" ];then')
+ if f=='sync-apps.sh':b=b.replace(b'[ ! -e disable ]',b'[ ! -e thread.off ] && [ ! -e disable ]')
  if f!='AppOpt':b=b.replace(b'/data/adb/modules/AppOpt',b'/data/adb/ecocore-apk')
  Path('assets/engine',f).write_bytes(b)
 h=(base/'webroot/index.html').read_text(encoding='utf8')
@@ -86,6 +95,8 @@ from search_ui import search_ui
 h=search_ui(h)
 from subtabs import subtabs
 h=subtabs(h)
+from features import features
+h=features(h)
 Path('assets/home.html').write_text(h,encoding='utf8',newline='\n')
 Path('check.js').write_text(h.split('<script>')[1].split('</script>')[0],encoding='utf8')
 

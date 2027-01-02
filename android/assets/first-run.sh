@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Shared by initial setup and explicit, confirmed preset restore on HONOR WIN.
+# Explicit, confirmed preset restore only.
 set -eu
 cd /data/adb/ecocore-apk
 [ ! -e disable ] && [ ! -e remove ] || exit 62
@@ -7,7 +7,7 @@ if [ "${1:-}" = restore ];then
  actual=$(sha256sum exceptions.conf)
  [ "${actual%% *}" = "$2" ] || exit 42
 else
- [ ! -e /data/adb/ecocore-power-v1/applied ] || exit 1
+ exit 66
 fi
 [ "$(getprop ro.product.model)" = AAP-AN00 ] && [ "$(getprop ro.soc.model)" = SM8850 ] || exit 70
 bb=/data/adb/ksu/bin/busybox
@@ -19,10 +19,13 @@ awk '/^#__ECO_GUARD__/{while ((getline s < "guard.sh")>0) print s;next}{print}' 
 failed=
 trySetting(){
  name=$1;shift
- sh "$@" >/dev/null 2>&1 || failed="$failed $name"
+ if sh "$@" >/dev/null 2>&1;then
+  case "$name" in 触摸提速)rm -f touch.off;;深度待机)rm -f sleep.off;;息屏CPU|息屏GPU)rm -f idle.off;;esac
+ else failed="$failed $name";fi
 }
 if sh masterpower.sh apply 1996800 1977600 826 1 3 883200 500 1 >/dev/null 2>&1;then
  if [ "${1:-}" = restore ];then
+  rm -f caps.off
   preset=".preset.$$"
   trap 'rm -f "$preset"' EXIT
   if "$bb" unzip -p "$apk" assets/engine/exceptions.conf >"$preset" && [ -s "$preset" ];then
@@ -36,7 +39,8 @@ if sh masterpower.sh apply 1996800 1977600 826 1 3 883200 500 1 >/dev/null 2>&1;
  echo ECO_SCREEN_PRESET
  trySetting RGB同步调光 brightness.sh set 1 3 50 1 85
  trySetting 刷新率档位 adaptive.sh display 0.2 0 60
- if [ -s display.cfg ];then trySetting 动态刷新率 adaptive.sh rr 1;fi
+ trySetting 动态刷新率 adaptive.sh rr 0
+ echo "1 0 0" >refresh.off
  trySetting 息屏档位 adaptive.sh tune 883200 1017600 342
  if [ -s tuning ];then
   trySetting 息屏CPU adaptive.sh cpu 1

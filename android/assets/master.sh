@@ -11,7 +11,7 @@ own(){
  [ "$(readlink /proc/$1/exe 2>/dev/null)" = "$PWD/AppOpt" ]
 }
 stopEngine(){
- touch disable || return 1
+ [ "$1" = thread ] || touch disable || return 1
  for p in $(ps -A -o PID,ARGS | awk '/busybox inotifyd - \/data\/system yw$/{print $1}');do
   if [ "$(readlink /proc/$p/cwd)" = "$PWD" ];then kill -TERM "$p";fi
  done
@@ -79,14 +79,108 @@ white(){
   else [ "$1" = - ] || fail=1;fi
  done <"$2"
 }
+if [ "$1" = recover-thread ] || { [ "$1" = feature ] && [ "$2" = thread ]; };then
+ touch thread.lock || exit 73
+ exec 0<thread.lock
+ "$bb" flock -n 0 || exit 102
+ if [ "$1" = recover-thread ];then
+  [ -e thread.off ] && [ -e thread.pending ] || exit 0
+  stopEngine thread || exit 78
+  rm -f thread.pending;exit 0
+ fi
+fi
+if [ "$1" = feature ];then
+ [ ! -f disable ] || exit 78
+ case "$2:$3" in
+ thread:0) touch thread.off thread.pending && stopEngine thread || exit 78
+  rm -f thread.pending;;
+ thread:1)
+  [ "$(cat /sys/devices/system/cpu/online)" = 0-7 ] || exit 70
+  rm -f thread.off thread.pending
+  sh service.sh >/dev/null 2>&1
+  for pid in $(pidof AppOpt);do if own "$pid";then exit 0;fi;done
+  touch thread.off;exit 64;;
+ caps:0)
+  if [ -s "$P/applied" ] && read -r tag a b g l d x y z low <"$P/applied" && [ "$tag" = "$boot" ] && [ "$x" -gt 0 ];then
+   echo "$x $y $z $low" >caps.next || exit 73
+   sh masterpower.sh apply "$a" "$b" 0 0 >/dev/null || exit $?
+  else echo "1996800 1977600 826 1" >caps.next;fi
+  mv caps.next caps.off || exit 73;;
+ caps:1)
+  read -r x y z low <caps.off || exit 73
+  sh masterpower.sh preset "$x" "$y" "$z" "$low" >caps.report || exit $?
+  if [ "$(awk 'NR==1{print $8}' caps.report)" = 0 ];then echo CPU_ONLY;fi
+  rm -f caps.off;;
+ touch:0)
+  echo none >touch.next
+  if [ -s input.orig ] && read -r tag base last <input.orig && [ "$tag" = "$boot" ] && [ "$last" = "$(cat /proc/sys/walt/input_boost/input_boost_ms)" ];then
+   echo "$last" >touch.next
+   sh adaptive.sh input reset >/dev/null || exit $?
+  fi
+  mv touch.next touch.off;;
+ touch:1)
+  read -r v <touch.off || exit 73
+  if [ "$v" != none ];then
+   [ -r /proc/sys/walt/input_boost/input_boost_ms ] && [ -w /proc/sys/walt/input_boost/input_boost_ms ] || exit 70
+   sh adaptive.sh input "$v" >/dev/null || exit $?;fi
+  rm -f touch.off;;
+ sleep:0)
+  sh doze.sh read >sleep.next || exit 73
+  read -r dm dt rest <sleep.next || exit 73
+  sh doze.sh set 0 "$dt" >/dev/null || exit $?
+  mv sleep.next sleep.off;;
+ sleep:1)
+  read -r dm dt rest <sleep.off || exit 73
+  sh doze.sh set "$dm" "$dt" >/dev/null || exit $?
+  rm -f sleep.off;;
+ idle:0|refresh:0)
+  if [ -s adaptive.cfg ] && read -r tag r c g <adaptive.cfg && [ "$tag" = "$boot" ];then echo "$r $c $g" >state.next
+  else echo "0 0 0" >state.next;fi
+  read -r r c g rest <state.next || exit 73
+  echo "$r $c $g" >"$2.next"
+  if [ "$2" = idle ];then c=0;g=0;else r=0;fi
+  echo "$boot $r $c $g" >adaptive.tmp && mv adaptive.tmp adaptive.cfg || exit 73
+  mv "$2.next" "$2.off"
+  sh adaptive.sh read >/dev/null || exit $?
+  if [ "$2" = refresh ] && [ -e hz.owned ];then exit 93;fi
+  if [ "$2" = idle ];then
+   n=0
+   while [ -e low.a ] || [ -e low.b ] || [ -e low.g ];do
+    n=$((n+1));[ "$n" -lt 35 ] || exit 78;sleep .15
+   done
+   rm -f idle.base
+  fi;;
+ idle:1|refresh:1)
+  if [ "$2" = idle ];then
+   gpuOK=$(sh masterpower.sh probe) || exit $?
+   rm -f idle.base
+  fi
+  read -r r c g <"$2.off" || exit 73
+  if [ "$2" = idle ];then
+   if [ "$gpuOK" != 1 ];then
+    [ "$c" = 1 ] || exit 98
+    g=0
+   fi
+   sh adaptive.sh cpu "$c" >/dev/null || exit $?
+   sh adaptive.sh gpu "$g" >/dev/null || { rc=$?;sh adaptive.sh cpu 0 >/dev/null;exit "$rc"; }
+   if [ "$gpuOK" = 0 ];then echo CPU_ONLY;fi
+  else sh adaptive.sh rr "$r" >/dev/null || exit $?;fi
+  rm -f "$2.off";;
+ *)exit 66;;
+ esac
+ exit 0
+fi
 if [ "$1" = off ];then
+ if [ -s input.txn ];then sh adaptive.sh recover-input || fail=1;fi
  if [ ! -f paused/saved ];then
   mkdir -p paused
   echo "$boot" >paused/boot
-  for f in adaptive.cfg super.cfg;do if [ -s "$f" ];then cp "$f" paused/;else : >paused/$f;fi;done
-  if [ -s "$P/pressure.cfg" ];then cp "$P/pressure.cfg" paused/pressure;else : >paused/pressure;fi
-  if [ -s "$P/applied" ];then cp "$P/applied" paused/power;else : >paused/power;fi
-  sh doze.sh read >paused/deep || exit 78
+  for f in adaptive.cfg super.cfg;do if [ -s "$f" ];then cp "$f" paused/ || exit 78;else : >paused/$f || exit 78;fi;done
+  if [ -s "$P/pressure.cfg" ];then cp "$P/pressure.cfg" paused/pressure || exit 78;else : >paused/pressure || exit 78;fi
+  if [ -s "$P/applied" ];then cp "$P/applied" paused/power || exit 78;else : >paused/power || exit 78;fi
+  if [ -s doze.cfg ] || [ -e owns.sleep ] || [ -e doze.own ] || [ -s doze.pid ];then
+   sh doze.sh read >paused/deep || exit 78
+  else echo "0 20 normal" >paused/deep;fi
   : >paused/input
   if [ -s input.orig ];then
    read -r id orig last <input.orig
@@ -95,18 +189,26 @@ if [ "$1" = off ];then
   : >paused/allow
   touch paused/saved || exit 78
  fi
- touch disable
+ touch disable || exit 78
+ if [ -e curve.owned ] || [ -e rgb.owned ] || [ -s curve.pid ] || grep -qs '^1 ' curve.cfg;then
  sh brightness.sh pause >/dev/null || { fail=1;powerError=87; }
- sh aod.sh pause >/dev/null || fail=1
+ fi
+ if [ -f aod.enabled ] || grep -qs '^[123]' aod.applied;then sh aod.sh pause >/dev/null || fail=1;fi
+ if [ -f super.owned ] || [ -s super.frozen ] || [ -s super.pid ] || grep -qs '^[^ ]* [123] ' super.cfg;then
  sh super.sh stop >/dev/null || { fail=1;bgError=86; }
- echo "$boot 0 0 0" >adaptive.tmp && mv adaptive.tmp adaptive.cfg
+ fi
+ if [ -s adaptive.pid ] || [ -f hz.owned ] || [ -e low.hz ] || [ -e low.a ] || [ -e low.b ] || [ -e low.g ] || grep -qs ' 1' adaptive.cfg;then
+ echo "$boot 0 0 0" >adaptive.tmp && mv adaptive.tmp adaptive.cfg || exit 78
  n=0
  while [ -s adaptive.pid ] && [ "$n" -lt 45 ];do sleep .15;n=$((n+1));done
  sh adaptive.sh read >/dev/null || fail=1
- if [ -f low.hz ] || [ -s adaptive.pid ] || [ -e super.owned ];then fail=1;fi
+ fi
+ for pending in hz.owned low.hz low.a low.b low.g super.owned;do [ ! -e "$pending" ] || fail=1;done
+ if [ -s adaptive.pid ] || [ -s super.frozen ];then fail=1;fi
  if [ -s input.orig ] && [ -s paused/input ];then sh adaptive.sh input reset >/dev/null || fail=1;fi
- read -r dm dt rest <paused/deep;sh doze.sh set 0 "$dt" >/dev/null || fail=1
- if read -r id a b c d e x y z l <paused/power && [ "$id" = "$boot" ] && [ "$x" != 0 ];then
+ read -r dm dt rest <paused/deep
+ if [ "$dm" != 0 ] || [ -e doze.own ] || [ -s doze.pid ];then sh doze.sh set 0 "$dt" >/dev/null || fail=1;fi
+ if [ -e "$P/rollback203" ] || { read -r id a b c d e x y z l <paused/power && [ "$id" = "$boot" ] && [ "$x" != 0 ]; };then
   sh masterpower.sh reset >/dev/null || {
    rc=$?
    case "$rc" in 71|81)powerError=$rc;;*)powerError=85;;esac
@@ -114,7 +216,7 @@ if [ "$1" = off ];then
   }
  fi
  white - master.allow
- stopEngine || fail=1
+ if [ ! -e thread.off ] || [ -e thread.pending ];then stopEngine || fail=1;fi
  if [ "$fail" = 0 ];then touch paused/done;echo off;else rm -f paused/done;exit "${powerError:-${bgError:-78}}";fi
  exit 0
 fi
@@ -129,15 +231,15 @@ if [ "$(cat paused/boot)" = "$boot" ];then
  fi
  if [ -s paused/input ];then sh adaptive.sh input "$(cat paused/input)" >/dev/null || fail=1;fi
  rm -f disable
- if [ -s paused/adaptive.cfg ];then cp paused/adaptive.cfg adaptive.cfg;sh adaptive.sh read >/dev/null || fail=1;fi
+ if grep -qs " 1" paused/adaptive.cfg;then cp paused/adaptive.cfg adaptive.cfg;sh adaptive.sh read >/dev/null || fail=1;fi
  if read -r id flag period span <paused/super.cfg && [ "$id" = "$boot" ] && [ "$flag" != 0 ];then
   sh super.sh set "$flag" "$period" "$span" >/dev/null || fail=1
  fi
 fi
 rm -f disable paused/done paused/saved
 if [ -s paused/pressure ] && [ "$(cat paused/boot)" = "$boot" ];then sh masterpower.sh resume >/dev/null || fail=1;fi
-sh aod.sh resume >/dev/null || fail=1
-sh brightness.sh resume >/dev/null || fail=1
+[ ! -f aod.enabled ] || sh aod.sh resume >/dev/null || fail=1
+if grep -qs "^1 " curve.cfg;then sh brightness.sh resume >/dev/null || fail=1;fi
 if [ "$dm" = 1 ] || { [ "$dm" = 2 ] && [ "$(cat paused/boot)" = "$boot" ]; };then sh doze.sh set "$dm" "${dt:-20}" >/dev/null || fail=1;fi
-sh service.sh >/dev/null 2>&1 || fail=1
+[ -e thread.off ] || sh service.sh >/dev/null 2>&1 || fail=1
 if [ "$fail" != 0 ];then echo partial;else echo on;fi

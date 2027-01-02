@@ -25,7 +25,7 @@ public final class DarkService extends Service {
     }
     static void sync(Context c){
         Intent i=new Intent(c,DarkService.class);
-        if((prefs(c).getBoolean("scaleBar",false)&&!prefs(c).getBoolean("paused",false))||prefs(c).getBoolean("on",false)||prefs(c).getBoolean("restore",false)){
+        if((ScaleSwitch.enabled(c)&&prefs(c).getBoolean("scaleBar",false)&&!prefs(c).getBoolean("paused",false))||prefs(c).getBoolean("on",false)||prefs(c).getBoolean("restore",false)){
             try{c.startForegroundService(i);}catch(Exception e){status="无法启动，请回到屏幕页重新开启";}
         }else c.stopService(i);
     }
@@ -78,6 +78,7 @@ boolean enhanced(){return p.getBoolean("expanded",true);}
     boolean applyList(Set<String> names)throws Exception{
         return "ok".equals(ask("lists:"+String.join(",",new TreeSet<>(names))));
     }
+    int syncFailures;
     void configure(int start){
         if(closed)return;
         try{
@@ -94,6 +95,7 @@ boolean enhanced(){return p.getBoolean("expanded",true);}
                 if((managed||p.getBoolean("restore",false)||enabled||p.getBoolean("paused",false))&&!ask("restore").equals("ok"))throw new IOException();
                 status=enabled?"标准深色 · 跟随前台应用":"已恢复系统配置";
             }
+            syncFailures=0;
             managed=use;
             polling(scaling||enabled&&(!use||p.getBoolean("bar",true)));
             if(!enabled){
@@ -107,7 +109,12 @@ boolean enhanced(){return p.getBoolean("expanded",true);}
             }else tick(false,"");
         }catch(Exception e){
             status="系统名单同步失败，请检查 Root 后重试";
-            android.util.Log.e("EcoDark","sync",e);toast(status);
+            if(scale.enabled())polling(true);
+            if(!closed&&syncFailures<3){
+                int attempt=++syncFailures;
+                jobs.schedule(()->{if(!closed&&attempt==syncFailures)configure(start);},2L<<attempt,TimeUnit.SECONDS);
+            }
+            android.util.Log.e("EcoDark","sync",e);if(syncFailures==1)toast(status);
         }
     }
     void enhancedTick(boolean click,String expected)throws Exception{

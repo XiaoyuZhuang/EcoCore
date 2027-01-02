@@ -23,7 +23,7 @@ if [ -s health.pid ];then
  esac
 fi
 "$bb" unzip -p "$apk" assets/eco-health >eco-health.new && [ -s eco-health.new ] && chmod 700 eco-health.new || exit 65
-for f in doze.sh super.sh brightness.sh;do
+for f in doze.sh super.sh brightness.sh master.sh;do
  "$bb" unzip -p "$apk" assets/$f > "$f.health" && [ -s "$f.health" ] && mv "$f.health" "$f" || exit 65
 done
 for f in guard.sh power.sh;do
